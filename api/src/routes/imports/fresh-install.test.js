@@ -206,3 +206,31 @@ test('only this computer may call the API: a foreign Host or another site\'s Ori
   const status = await new Promise((ok, fail) => request(`${base}/people`, { headers: { host: 'rebind.example:4010' } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', fail).end());
   assert.equal(status, 403);
 });
+
+test('statements read together find the account the first one creates, and only theirs (D500)', { skip }, async () => {
+  const person = await (await send('POST', '/people', { name: 'Pat Sample' })).json();
+  const ids = [];
+  for (const [i, amount] of ['11.00', '12.00', '13.00'].entries()) {
+    const b = await (await upload(`together-${i}.csv`, `Date,Description,Amount\n10/0${i + 1}/2026,SAMPLE SHOP,-${amount}\n`)).json();
+    await send('POST', `/imports/${b.id}/parse`);
+    ids.push(b.id);
+  }
+  // As a PDF reading leaves them: the same card on the first two, another card on the third.
+  const setCard = (id, mask) => query(
+    `UPDATE import_batch SET detected_account_name = 'Sample Visa', detected_issuer = 'Sample Bank',
+            detected_account_type = 'CREDIT_CARD', detected_mask = $2 WHERE id = $1`, [id, mask]);
+  await setCard(ids[0], '5291');
+  await setCard(ids[1], '5291');
+  await setCard(ids[2], '5292');
+
+  const res = await send('POST', `/imports/${ids[0]}/account`, {
+    create: { person_id: person.id, name: 'Sample Visa', issuer: 'Sample Bank', mask: '5291', account_type: 'CREDIT_CARD' },
+  });
+  assert.equal(res.status, 200);
+  const { account_id } = await res.json();
+  const { rows } = await query('SELECT id, status, suggested_account_id FROM import_batch WHERE id = ANY($1) ORDER BY id', [ids]);
+  assert.deepEqual(rows.map((r) => [r.status, r.suggested_account_id]), [['REVIEW', null], ['NEEDS_ACCOUNT', account_id], ['NEEDS_ACCOUNT', null]],
+    'the same card is suggested, never attached; another card is left alone');
+  const { rows: [entry] } = await query(`SELECT detail FROM audit_log WHERE action = 'import.account_confirmed' AND entity_id = $1`, [ids[0]]);
+  assert.deepEqual(entry.detail.suggested_for_waiting, [{ import_batch_id: ids[1], account_id }]);
+});

@@ -52,3 +52,17 @@ test('a private file may name people and emails, never hold a card number (D302)
   assert.equal(findLeaks('Write to someone@example.org', [], { privateFile: true }).length, 0);
   assert.equal(findLeaks('XXXX XXXX XXXX 5108, as statements print it', [], { privateFile: true }).length, 0);
 });
+
+test('the digits of a decimal are not a card; the same digits on their own still are (D499)', () => {
+  assert.deepEqual(findLeaks(j('const PI = 3.', CARD)), []);
+  assert.deepEqual(findLeaks(j('x = ', CARD, '.5')), []);
+  assert.equal(findLeaks(j('card ', CARD, '.')).length, 1, 'a full stop after it is not a decimal');
+  assert.equal(findLeaks(j('card ', CARD)).length, 1);
+});
+
+test('map data skips numeric blocklist terms only (D499)', () => {
+  const terms = ['12345', 'Mapleton'];
+  assert.deepEqual(findLeaks('[[12345,64059],[-45,-1]]', terms, { mapData: true }), []);
+  assert.equal(findLeaks('Mapleton [[12345,1]]', terms, { mapData: true }).length, 1, 'words are still checked');
+  assert.equal(findLeaks('[[12345,64059]]', terms).length, 1, 'any other file still catches it');
+});

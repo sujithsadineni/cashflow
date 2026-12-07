@@ -16,6 +16,7 @@ import { parseStatementCsv, BANK_TYPES } from '../../parse/csv.js';
 import { inflowType } from '../../review/inflow-type.js';
 import { readFile } from 'node:fs/promises';
 import { fillNicknames } from '../../statements/nicknames-run.js';
+import { suggestForWaiting } from '../../statements/suggest-account.js';
 import path from 'node:path';
 
 const router = Router();
@@ -174,11 +175,18 @@ router.post('/:id/account', validate(accountConfirmSchema), async (req, res, nex
     // got this batch to NEEDS_ACCOUNT/REVIEW in the first place) set it.
     await relocateStatementFile(batch, accountId, accountName, accountMask, batch.period_end).catch(() => {});
 
+    // Statements read with this one, before its account existed, now find it (D500).
+    const suggested = await suggestForWaiting(query, id);
+
     await audit({
       action: 'import.account_confirmed',
       entityType: 'import_batch',
       entityId: id,
-      detail: { account_id: accountId, created: Boolean(create), ...(csvRows.length && { csv_rows_resigned: csvRows.length }) },
+      detail: {
+        account_id: accountId, created: Boolean(create),
+        ...(csvRows.length && { csv_rows_resigned: csvRows.length }),
+        ...(suggested.length && { suggested_for_waiting: suggested }),
+      },
     });
 
     if (create) await fillNicknames(); // a new account's automatic nickname (D416)

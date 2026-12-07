@@ -31,7 +31,7 @@ import { keywordCategory, certainCategory } from '../../parse/categories/keyword
 import { inflowType } from '../../review/inflow-type.js';
 import { balanceTransferDepositFor } from '../../parse/categories/balance-transfer-deposit.js';
 import { findVerification, VERIFICATION_CATEGORY } from '../../matching/verification.js';
-import { pickAccountForCard, pickAccountByName, pickAccountByContinuity } from '../../statements/account-match.js';
+import { suggestAccount } from '../../statements/suggest-account.js';
 import { upsertStatement, relocateStatementFile, REPO_ROOT, duplicateMatchSql, findSameStatement } from './shared.js';
 import { stageOfThrow, readingFacts } from '../../statements/reading-stages.js';
 
@@ -391,52 +391,8 @@ router.post('/:id/parse', async (req, res, next) => {
     }
     let suggestedAccountId = null;
     let maskTied = false;
-    let maskTiedIds = new Set();
-
     if (batch.account_id == null && detectedAccount) {
-      if (detectedAccount.mask) {
-        // The account's current card and every card its statements were
-        // printed with: a reissue or an upgrade changes the last 4 (D275).
-        const { rows: byMask } = await query(
-          `SELECT a.id, a.issuer, a.name, a.mask, a.is_active,
-                  COALESCE(json_agg(json_build_object('mask', s.card_mask, 'product', s.product_name))
-                           FILTER (WHERE s.card_mask IS NOT NULL), '[]') AS cards
-             FROM account a
-             LEFT JOIN statement s ON s.account_id = a.id AND s.card_mask = $1
-            WHERE a.mask = $1 OR s.card_mask = $1
-            GROUP BY a.id`,
-          [detectedAccount.mask]
-        );
-        suggestedAccountId = pickAccountForCard(byMask, detectedAccount);
-        maskTied = byMask.length > 0 && suggestedAccountId === null;
-        maskTiedIds = new Set(byMask.map((a) => a.id));
-      }
-      // A last 4 that more than one account has had and nothing settled:
-      // the name alone mustn't pick one of them (or a third) either.
-      if (suggestedAccountId === null && !maskTied && detectedAccount.name) {
-        const { rows: byName } = await query(
-          'SELECT id, mask, holder_name FROM account WHERE lower(name) = lower($1)',
-          [detectedAccount.name]
-        );
-        suggestedAccountId = pickAccountByName(byName, detectedAccount);
-      }
-      // Still none, or a last 4 several accounts share: the account this statement continues,
-      // by the balance carried over from its previous statement (D411). A reissue, an upgrade,
-      // a statement that prints no holder.
-      if (suggestedAccountId === null && parsed.statement?.period_start) {
-        const { rows: candidates } = await query(
-          `SELECT a.id, a.issuer, a.account_type, a.holder_name,
-                  COALESCE(json_agg(json_build_object('period_start', s.period_start, 'period_end', s.period_end,
-                    'opening_balance_cents', s.opening_balance_cents, 'closing_balance_cents', s.closing_balance_cents))
-                    FILTER (WHERE s.id IS NOT NULL), '[]') AS statements
-             FROM account a LEFT JOIN statement s ON s.account_id = a.id
-            WHERE a.is_active GROUP BY a.id`
-        );
-        const pool = maskTied ? candidates.filter((c) => maskTiedIds.has(c.id)) : candidates;
-        suggestedAccountId = pickAccountByContinuity(pool, {
-          ...parsed.statement, issuer: detectedAccount.issuer, account_type: detectedAccount.account_type, holder: detectedAccount.holder_name,
-        });
-      }
+      ({ id: suggestedAccountId, maskTied } = await suggestAccount(query, detectedAccount, parsed.statement));
     }
 
     const nextStatus = batch.account_id != null ? 'REVIEW' : 'NEEDS_ACCOUNT';

@@ -49,8 +49,11 @@ export function luhn(digits) {
 }
 
 /** Every leak in one file's text, as { line, reason }. Pure, so it's testable. */
-export function findLeaks(text, terms = [], { lockfile = false, allow = [], privateFile = false } = {}) {
+export function findLeaks(text, terms = [], { lockfile = false, allow = [], privateFile = false, mapData = false } = {}) {
   const found = [];
+  // Map data (D499): a bundled US counties file is thousands of coordinates, so a numeric
+  // term (a ZIP) turns up in it by chance; its words are still checked.
+  if (mapData) terms = terms.filter((t) => !/^\d+$/.test(t));
   // Exact public strings (the repo's own URLs) are removed before the
   // blocklist check, so a name inside them passes but nowhere else does.
   const allowRe = allow.length ? new RegExp(allow.map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi') : null;
@@ -64,6 +67,8 @@ export function findLeaks(text, terms = [], { lockfile = false, allow = [], priv
     // Real card groupings only (4-4-4-4…, Amex 4-6-5, or one unbroken run),
     // so a store number next to a phone number doesn't look like a card.
     for (const m of line.matchAll(/\b(?:\d{13,19}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ -])\d{6}\2\d{5})\b/g)) {
+      // The digits of a decimal (3.141592653589793 in a bundled library, D499) aren't a card.
+      if (line[m.index - 1] === '.' || (line[m.index + m[0].length] === '.' && /\d/.test(line[m.index + m[0].length + 1] ?? ''))) continue;
       const digits = m[0].replace(/\D/g, '');
       if (digits.length >= 13 && !TEST_PANS.has(digits) && luhn(digits)) found.push({ line: at, reason: `card-number shape ${digits.slice(0, 4)}…` });
     }
@@ -81,6 +86,8 @@ export function findLeaks(text, terms = [], { lockfile = false, allow = [], priv
 
 const isPublishable = (p) =>
   manifest.include.some((g) => matchesGlob(p, g)) && !manifest.exclude.some((g) => matchesGlob(p, g));
+// Bundled map data in the demo build (D499): only numeric blocklist terms are skipped there.
+const MAP_DATA = [/(^|\/)assets\/counties-10m-[\w-]+\.js$/];
 const isForbidden = (p) => FORBIDDEN_FILES.some((re) => re.test(p)) && !ALLOWED_FILES.some((re) => re.test(p));
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 });
 
@@ -121,7 +128,7 @@ function main() {
     const privateFile = args[0] !== '--dir' && !isPublishable(path);
     if (/\.(png|jpe?g|gif|webp|ico|woff2?|pdf)$/i.test(path)) continue;
     scanned++;
-    for (const { line, reason } of findLeaks(read(), privateFile ? [] : terms, { lockfile: path.endsWith('package-lock.json'), allow: manifest.allow ?? [], privateFile })) {
+    for (const { line, reason } of findLeaks(read(), privateFile ? [] : terms, { lockfile: path.endsWith('package-lock.json'), mapData: MAP_DATA.some((re) => re.test(path)), allow: manifest.allow ?? [], privateFile })) {
       problems.push(`${path}:${line}: ${reason}`);
     }
   }
