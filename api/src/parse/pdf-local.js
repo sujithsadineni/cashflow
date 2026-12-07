@@ -63,6 +63,14 @@ const ISSUER_PARSERS = [
  * @param password - optional, for a household-encrypted PDF
  * Returns { ok, account, statement, rows, report } or { ok: false, error }.
  */
+const STATEMENT_WORDS = /\b(statement|balance|account|transactions?|deposits?|withdrawals?|payments?|purchases?|credit limit|minimum)\b/gi;
+
+/** Two or more of a statement's words in its first pages (D502). Pure: tested in pdf-local.test.js. */
+export function looksLikeStatement(pages) {
+  const text = pages.slice(0, 3).map((p) => p.text ?? '').join(' ');
+  return new Set((text.match(STATEMENT_WORDS) ?? []).map((w) => w.toLowerCase().replace(/s$/, ''))).size >= 2;
+}
+
 export async function extractStatementFromPdfLocally(buffer, categoryNames, password) {
   const pages = await extractPdfPages(buffer, password);
   const classifications = classifyPages(pages);
@@ -75,7 +83,10 @@ export async function extractStatementFromPdfLocally(buffer, categoryNames, pass
     return {
       ok: false,
       stage: 'find', // Import's Find the card box (D325): the bank isn't one it reads
-      error: issuerGuess
+      // Not a statement at all (D502): say so, rather than offer Claude a file it can't help with.
+      error: !issuerGuess && !looksLikeStatement(pages)
+        ? `This doesn't look like a bank statement: nothing in it reads like balances, an account or transactions.`
+        : issuerGuess
         ? `The free reader doesn't know ${issuerGuess} statements yet.`
         : `It isn't from a bank the free reader knows (Bank of America, American Express, Chase, Bilt, Robinhood, Barclays, SoFi, Apple Card, Zolve).`,
     };

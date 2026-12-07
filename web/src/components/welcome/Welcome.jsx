@@ -153,7 +153,7 @@ function ClassicWelcome({ hasData, loaded }) {
 
   const buttonClick = () => {
     if (soundOn) blip(500, 0.14);
-    navigate(hasData ? '/overview' : '/import');
+    navigate(hasData ? '/overview' : '/import', hasData ? undefined : { state: { pick: true } });
   };
 
   return (

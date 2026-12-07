@@ -15,6 +15,13 @@ test('the header names the card and says how far along the statement is', () => 
   assert.equal(statementHeading({ ...b, account_id: null }), null, 'no card yet: the file keeps its own name');
 });
 
+test('a statement waiting for its account is named by what was read off it (D502)', () => {
+  const w = { account_id: null, detected_account_name: 'Sample Checking', detected_mask: '5293', period_start: '2026-10-15', period_end: '2026-11-10', rows_parsed: 1 };
+  assert.deepEqual(statementHeading(w), { title: 'Sample Checking', mask: '5293', facts: ['new account', 'Oct 15 – Nov 10, 2026', '1 row read'] });
+  assert.equal(statementHeading({ ...w, suggested_account_id: 4 }).facts[0], 'looks like one of your accounts');
+  assert.equal(statementHeading({ ...w, detected_account_name: null }), null, 'a CSV prints none: the file keeps its own name');
+});
+
 test("the strip says what this statement printed, in its account's words (D360)", () => {
   const card = statementFigures({ opening_cents: 100, closing_cents: 200, spend_cents: 300, payments_cents: null, cashback_cents: 0, due_date: '2026-11-07', minimum_cents: 3500 }, 'CREDIT_CARD');
   assert.deepEqual(card.map((f) => f.label), ['Previous balance', 'New charges', 'New balance', 'Due']);

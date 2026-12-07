@@ -39,9 +39,9 @@ test('heads-ups: card not known, nothing in it, totals off, already on file', ()
     fileType: 'PDF', uploaded: true, report: { reconciliation: { closing: false } },
     facts: { ...facts, card_known: 'none', rows: 0, sorted: 0, duplicates: 2, same_statement: { period_end: '2026-10-11' } },
   }, { today });
-  assert.deepEqual(states(r), ['done', 'done', 'warn', 'warn', 'skip', 'warn']);
-  assert.equal(r.boxes[2].note, 'Pick its card');
-  assert.equal(r.boxes[2].title, "Test Card ···1111 isn't one of your cards yet");
+  assert.deepEqual(states(r), ['done', 'done', 'ask', 'warn', 'skip', 'warn'], 'a new account is asked about there too (D508)');
+  assert.equal(r.boxes[2].note, 'New account');
+  assert.equal(r.boxes[2].title, "Test Card ···1111 isn't one of your accounts yet");
   assert.equal(r.boxes[5].note, 'Already on file · 2 maybe duplicates · A total is off');
   assert.match(r.boxes[5].title, /closing Oct 11/);
 });

@@ -552,7 +552,7 @@ export function StatementReveal({ fill = false, linkFor = null, totalTarget = nu
                   className="rounded-md bg-band px-3 text-xs leading-6 text-ink transition-colors hover:bg-rule">Skip</button>
               </div>
             </div>
-            <StatementNotes arriving onFocusRow={onFocusRow} onFocusFigure={onFocusFigure} empty={finished ? 'Nothing new on this statement.' : 'Nothing to note yet.'}
+            <StatementNotes arriving onFocusRow={onFocusRow} onFocusFigure={onFocusFigure} empty={finished ? 'Nothing unusual on this statement.' : 'Nothing to note yet.'}
               notes={notesSoFar(notes, { summaryRead: intro === null, landed: new Set(rows.slice(0, shown).map((r) => r.id)), ended: finished })} />
           </div>
         )}

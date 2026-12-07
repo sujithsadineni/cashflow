@@ -224,7 +224,8 @@ export function Overview({ accounts = [], people = [], onChange }) {
         label="Loans"
         accent="amber"
         icon={<LoansIcon />}
-        tone="spend"
+        // Nothing owed isn't bad news (D506): only an amount owed is in the spend colour.
+        tone={hasLoansThisMonth ? 'spend' : 'faint'}
         animated
         value={hasLoansThisMonth ? formatMoney(loans.total_owed_cents) : 'No loans'}
         caption={

@@ -22,6 +22,16 @@ export function periodLabel(start, end) {
  * statement's card and dates are known, when the file's own name stays.
  */
 export function statementHeading(batch) {
+  // Still waiting for its account (D502): what was read off it, so two "11 - November 2026.pdf"
+  // can be told apart and a bank statement isn't called a card.
+  if (!batch.account_id && batch.detected_account_name) {
+    const facts = [
+      batch.suggested_account_id ? 'looks like one of your accounts' : 'new account',
+      periodLabel(batch.period_start, batch.period_end),
+      batch.rows_parsed > 0 && `${batch.rows_parsed} row${batch.rows_parsed === 1 ? '' : 's'} read`,
+    ].filter(Boolean);
+    return { title: batch.detected_account_name, mask: batch.detected_mask ?? null, facts };
+  }
   if (!batch.account_id || !batch.account_name) return null;
   const facts = [
     periodLabel(batch.period_start, batch.period_end),

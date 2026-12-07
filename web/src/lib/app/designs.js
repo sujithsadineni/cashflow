@@ -40,7 +40,8 @@ export const DEFAULT_APPEARANCE = 'system';
 // default"). Anyone who already chose Classic keeps it — only an unset
 // preference follows this. The GitHub Pages demo opens in Glass (D257), the
 // newest design, so a first visit plays its intro; a saved pick still wins.
-export const DEFAULT_DESIGN = import.meta.env.VITE_DEMO === '1' ? 'glass' : 'vivid';
+// D509 (owner's ask, Dec 7): Glass is the default everywhere, so a fresh clone opens in it too.
+export const DEFAULT_DESIGN = 'glass';
 
 // The Vivid design's category colors, in rank order (biggest spend
 // first). Shared by the Spend mix bars and "Where it's going" so the

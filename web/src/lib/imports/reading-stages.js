@@ -58,9 +58,10 @@ function finished(reading, { accountName, label, today }) {
     ? { state: 'done', note: card ?? 'Your card' }
     : facts.card_known === 'suggested'
       ? { state: 'ask', note: card ?? 'A card of yours', title: `${card ?? 'This card'}: read off the statement. You confirm it's yours after the read.` }
+    // Not known yet (D508): asked here too, in the same popup, rather than an amber box with nothing to click.
     : facts.card_known === 'tied'
-      ? { state: 'warn', note: 'Pick which card', title: `${card}: more than one of your cards has had these last 4` }
-      : { state: 'warn', note: card ? 'Pick its card' : 'You pick the card', title: card ? `${card} isn't one of your cards yet` : 'A CSV has no card on it' };
+      ? { state: 'ask', note: 'Pick which card', title: `${card}: more than one of your cards has had these last 4` }
+      : { state: 'ask', note: card ? 'New account' : 'You pick the account', title: card ? `${card} isn't one of your accounts yet` : 'A CSV names no account' };
 
   const read = facts.rows > 0
     ? { state: 'done', note: [plural(facts.rows, 'row'), facts.period?.start && facts.period?.end && rangeDays(facts.period.start.slice(0, 10), facts.period.end.slice(0, 10), today)].filter(Boolean).join(' · ') }

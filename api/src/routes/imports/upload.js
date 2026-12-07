@@ -141,6 +141,8 @@ router.get('/', async (req, res, next) => {
               b.rows_parsed, b.rows_approved, b.error_message,
               b.period_start, b.period_end,
               b.uploaded_at, b.approved_at,
+              -- What was read off it, for a statement still waiting for its account (D502).
+              b.detected_account_name, b.detected_mask, b.suggested_account_id,
               a.id AS account_id, a.name AS account_name, a.issuer AS account_issuer, a.mask AS account_mask,
               COALESCE(f.flagged_count, 0) AS flagged_count,
               -- D274: does the statement add up on what's saved in the ledger?

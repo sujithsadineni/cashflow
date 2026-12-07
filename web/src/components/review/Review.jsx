@@ -22,6 +22,7 @@ import { StatementNotes, NOTES_BOX } from './StatementNotes';
 import { statementNotes } from '../../lib/imports/statement-notes';
 import { holderName, personForHolder } from '../../lib/imports/holder-name';
 import { namesOnStatement, startingRole, ROLE_CHOICES } from '../../lib/imports/statement-names';
+import { newAccountDraft, NEW_PERSON } from '../../lib/imports/new-account-draft';
 import { cardProductFor } from '../../lib/cards/card-products';
 import { CardArtPick } from '../cards/CardArtPick';
 import { aprText } from '../../lib/cards/utilisation';
@@ -47,10 +48,8 @@ function announceApproval(notify, result) {
   invalidate('transactions', 'loans', 'imports');
 }
 
-const NEW_PERSON = 'new';
 // An inline text action, as Import's own links are drawn: ink, a rule-coloured underline that darkens on hover.
 const LINK = 'text-ink underline decoration-rule-str underline-offset-2 hover:decoration-ink';
-const TYPE_WORD = { CHECKING: 'Checking', SAVINGS: 'Savings', CREDIT_CARD: 'Card', INVESTMENT: 'Investment' };
 
 /**
  * The account confirmation card — step one of review. The parser
@@ -73,23 +72,8 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
   // statement landed on a credit card.
   const [pickedId, setPickedId] = useState('');
   const [mismatch, setMismatch] = useState(null); // the API's "doesn't look like this account"
-  // The statement's printed holder picks the owner up front, at first render rather than
-  // corrected by an effect after (D211), however the bank prints them (personForHolder).
-  const holderMatch = personForHolder(batch.detected_holder, people);
-  // Nobody in People yet (a new install), or a holder nobody matches: the owner
-  // can be added right here, named as the statement prints them.
-  const [form, setForm] = useState({
-    // A holder it can't place is someone new, never quietly the first person in People.
-    person_id: String(holderMatch?.id ?? (batch.detected_holder ? NEW_PERSON : people[0]?.id ?? NEW_PERSON)),
-    new_person: holderName(batch.detected_holder),
-    // A bank statement often prints no product name: the bank and the kind of account will do.
-    name: batch.detected_account_name ?? ([batch.detected_issuer, TYPE_WORD[batch.detected_account_type]].filter(Boolean).join(' ') || ''),
-    issuer: batch.detected_issuer ?? '',
-    // A CSV says nothing about what it came from: the person picks, rather than a
-    // silent "Credit card" that reads a bank file's money the wrong way round.
-    account_type: batch.detected_account_type ?? (batch.file_type === 'CSV' ? '' : 'CREDIT_CARD'),
-    mask: batch.detected_mask ?? '',
-  });
+  // Filled from the statement (D508: shared with Import's Find the card popup).
+  const [form, setForm] = useState(() => newAccountDraft(batch, people));
   const addingPerson = form.person_id === NEW_PERSON;
 
   // Several people's sections on one statement (D400): ask whether it's shared before
@@ -116,11 +100,13 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
   const product = cardProductFor({ account_type: form.account_type, issuer: form.issuer, name: form.name });
   const [usePicture, setUsePicture] = useState(false);
   const limitCents = needsLimit && !limit.skipped ? dollarsToCents(limit.text) : NaN;
-  const limitReady = !needsLimit || limit.skipped || limitCents > 0;
+  // Optional (D507): left empty, it's added later in Settings; only something typed must be a number.
+  const limitReady = !needsLimit || limit.skipped || !limit.text.trim() || limitCents > 0;
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const navigate = useNavigate();
+  const notify = useNotify();
   const confirm = async (body) => {
     setBusy(true);
     setError(null);
@@ -145,7 +131,7 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
     : !shared && addingPerson && !form.new_person.trim() ? 'Give the new person a name'
     : !form.account_type ? 'Pick its type'
     : !form.name.trim() ? 'Give the account a name'
-    : !limitReady ? 'Enter the limit, or skip it'
+    : !limitReady ? 'The limit should be a number, like 5,000'
     : null;
 
   const create = async () => {
@@ -159,7 +145,7 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
       await applyPicture(res);
       if (res?.new_people?.length) {
         invalidate('reference');
-        checkInPeople(res.new_people[0]);
+        checkInPeople(res.new_people[0], null);
       }
       return;
     }
@@ -178,15 +164,19 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
     // Someone new came off this statement: check them in People first (D399), then back here for the rows.
     const res = await confirm({ create: { ...fields, person_id: personId, credit_limit_cents } });
     await applyPicture(res);
-    if (res && addingPerson) checkInPeople(personId);
+    if (res && addingPerson) checkInPeople(personId, new_person.trim().replace(/\s+/g, ' '));
   };
   // After the card exists: its picture, if picked. A failure here never undoes the card.
   const applyPicture = async (res) => {
     if (!usePicture || !product?.art || !res?.account_id) return;
     await api.accounts.cardArt(res.account_id, product.key).catch(() => {});
   };
-  const checkInPeople = (personId) =>
-    navigate(`/settings?${new URLSearchParams({ tab: 'people', person: String(personId), check: '1', back: `/import?open=${batch.id}` })}`);
+  // Someone new came off the statement (D399): the statement stays open (D503); their name, as it
+  // printed, can be checked from the toast rather than a trip to Settings in the middle of a review.
+  const checkInPeople = (personId, name) => notify(name ? maskName(name) : 'From this statement', {
+    name: 'person.added',
+    action: { label: 'Check', onClick: () => navigate(`/settings?${new URLSearchParams({ tab: 'people', person: String(personId), check: '1', back: `/import?open=${batch.id}` })}`) },
+  });
 
   return (
     <div className="mt-4 rounded-lg border border-warn/40 bg-raised p-5">
@@ -287,7 +277,7 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
                       </Field>
                       {m.person === NEW_PERSON && (
                         <Field label="Their name in People" className="sm:col-span-2">
-                          <TextInput value={m.new_person} onChange={setMember(i, 'new_person')} placeholder="Alex Morgan" />
+                          <TextInput value={m.new_person} onChange={setMember(i, 'new_person')} placeholder="Their name" />
                         </Field>
                       )}
                     </div>
@@ -315,26 +305,25 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
             </Field>
             {!shared && addingPerson && (
               <Field label="Their name" hint="Added to People with this account">
-                <TextInput value={form.new_person} onChange={set('new_person')} placeholder="Alex Morgan" />
+                <TextInput value={form.new_person} onChange={set('new_person')} placeholder="Their name" />
               </Field>
             )}
             <Field label="Name">
-              <TextInput value={form.name} onChange={set('name')} placeholder="Customized Cash Rewards" />
+              <TextInput value={form.name} onChange={set('name')} placeholder="What you call this account" />
             </Field>
             <Field label="Issuer" hint="Optional">
-              <TextInput value={form.issuer} onChange={set('issuer')} placeholder="Bank of America" />
+              <TextInput value={form.issuer} onChange={set('issuer')} placeholder="The bank" />
             </Field>
             <Field label="Last 4 digits" hint="Optional">
               <TextInput value={form.mask} onChange={set('mask')} inputMode="numeric" maxLength={4} className="tnum" />
             </Field>
             {needsLimit && !limit.skipped && (
               <div>
-                <Field label="Credit limit">
+                <Field label="Credit limit" hint="Optional">
                   <TextInput value={limit.text} onChange={(e) => setLimit({ text: e.target.value, skipped: false })} inputMode="decimal" placeholder="5,000" className="tnum" />
                 </Field>
                 <p className="mt-1 px-3 text-xs text-faint">
-                  Not printed on this statement ·{' '}
-                  <button type="button" className={LINK} onClick={() => setLimit({ text: '', skipped: true })}>Skip, add it later</button>
+                  Not printed on this statement · leave it empty to add it later
                 </p>
               </div>
             )}
@@ -646,7 +635,12 @@ function ApproveBar({ fill, count, selectedCount, busy, waiting = null, onAll, o
           {waiting ?? done ?? `${count} row${count === 1 ? '' : 's'} awaiting review`}
         </span>
       </div>
-      {!done && <>
+      {/* Every row ticked (D505): the two buttons would do the same thing, so it's one. */}
+      {!done && count > 0 && selectedCount === count ? (
+        <Button onClick={onSelected} disabled={busy || Boolean(waiting) || !onSelected}>
+          {busy ? 'Saving…' : `Save ${count} transaction${count === 1 ? '' : 's'}`}
+        </Button>
+      ) : !done && <>
         <Button variant="quiet" onClick={onAll} disabled={busy || Boolean(waiting) || !onAll || count === 0}>Approve all</Button>
         <Button onClick={onSelected} disabled={busy || Boolean(waiting) || !onSelected || selectedCount === 0}>
           {busy ? 'Approving…' : `Approve selected (${selectedCount})`}
@@ -683,6 +677,7 @@ function Middle({ fill, children }) {
 
 export function Review({ fill = false, batchId, categories, accounts, people, onApproved, onAccountConfirmed, pickOther = false, reveal = false, onFocusRow, onReadProgress, pageBeside = false, reading = false, onFinished, hideReplay = false, printed = null, onFocusFigure, litFigure = null }) {
   const notify = useNotify();
+  const navigate = useNavigate();
   const confirm = useConfirm();
   const staged = useApi(`staged:${batchId}`, () => api.imports.staged(batchId), { tags: ['imports'] });
   const data = staged.data ?? null;
@@ -877,7 +872,13 @@ export function Review({ fill = false, batchId, categories, accounts, people, on
       checkNewMerchantIcons(approvedRows);
       onApproved();
       // Nothing left to look at: the statement closes, the way it opened (D335).
-      if (approvedRows.length >= pending.length) onFinished?.();
+      if (approvedRows.length >= pending.length) {
+        onFinished?.();
+        // The household's first statement (D506): land on the money, at its month, not back on Import.
+        const month = data.batch.period_end?.slice(0, 7);
+        const saved = month && (await api.imports.list()).filter((b) => b.status === 'APPROVED').length;
+        if (saved === 1) navigate(`/overview?month=${month}`);
+      }
     } catch (err) {
       setError(err.message);
       // The server names the exact row that conflicted (see D-notes on
@@ -1028,7 +1029,7 @@ export function Review({ fill = false, batchId, categories, accounts, people, on
         />
       )}
 
-      <div className={`${fill ? 'flex min-h-0 flex-1 flex-col' : ''} ${needsAccount ? 'mt-6 opacity-40' : ''}`}>
+      <div className={`${fill ? 'flex min-h-0 flex-1 flex-col' : ''} ${needsAccount ? 'mt-6 opacity-70' : ''}`}>
         {needsAccount && (
           <p className="mb-3 text-sm text-warn">
             Confirm the account above before reviewing these rows.

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useDesign } from '../../hooks/use-design';
-import { api, formatMoney } from '../../api';
+import { api, formatMoney, maskName } from '../../api';
+import { NEW_PERSON } from '../../lib/imports/new-account-draft';
 import { useConfirm } from '../../hooks/use-confirm';
 import { MerchantAvatar } from '../ui/MerchantAvatar';
 import { Button, PageTitle, Segmented } from '../ui/Form';
@@ -13,7 +15,7 @@ import { Review } from '../review/Review';
 import { ReadingStages } from './ReadingStages';
 import { SheetRail, BatchSummary } from './SheetRail';
 import { Queue } from '../upload-studio/Scene';
-import { friendlyStop } from '../../lib/imports/friendly-stop';
+import { friendlyStop, notAStatement } from '../../lib/imports/friendly-stop';
 import { AccountFilter } from '../ui/AccountFilter';
 import { AccountFilterBar } from '../ui/AccountFilters';
 import { useAccountFilters } from '../../lib/cards/account-filters';
@@ -97,6 +99,8 @@ function DropZone({ fileRef, fileName, onFileChosen, onUpload, uploading, rail, 
     for (const file of multiple ? files : files.slice(0, 1)) transfer.items.add(file);
     fileRef.current.files = transfer.files;
     onFileChosen(transfer.files.length > 1 ? `${transfer.files.length} statements` : files[0].name);
+    // Reading is free and local, so choosing the file is the go-ahead (D504): no second press.
+    onUpload();
   }
 
   return (
@@ -194,7 +198,7 @@ function BatchCard({ friendly = false, still, onAccountConfirmed, batch, label, 
   const account = accounts.find((a) => a.id === batch.account_id);
   const locked = needsPassword(batch);
   const busy = parsingId !== null;
-  const canClaude = batch.status === 'FAILED' && batch.file_type === 'PDF' && batch.parse_method === 'local' && !locked;
+  const canClaude = batch.status === 'FAILED' && batch.file_type === 'PDF' && batch.parse_method === 'local' && !locked && !notAStatement(batch.error_message);
   const reviewable = ['NEEDS_ACCOUNT', 'REVIEW', 'APPROVED'].includes(batch.status);
   // Its card, last four and dates once they're known (D335); until then the file's name and what's known.
   const heading = statementHeading(batch);
@@ -202,7 +206,7 @@ function BatchCard({ friendly = false, still, onAccountConfirmed, batch, label, 
     printedOn(batch, account) && `printed on ${printedOn(batch, account)}`,
     ...heading.facts,
   ].filter(Boolean) : [
-    batch.account_name ?? 'Card not known yet',
+    batch.account_name ?? 'Account not known yet',
     // An earlier card on the same account: a reissue or the product before an upgrade (D275).
     printedOn(batch, account) && `printed on ${printedOn(batch, account)}`,
     batch.file_type,
@@ -378,13 +382,18 @@ export function Imports({ accounts, people, categories, onChange }) {
   const [yearPick, setYearPick] = useState({ accountId: null, year: null });
   const fileRef = useRef(null);
   const [fileName, setFileName] = useState(null);
+  // Welcome's "Upload your first statement" opens the file picker here (D504).
+  // shortcut: relies on the click's user activation still being live (Chrome/Firefox ~5 s); a
+  // browser that refuses just shows the drop zone, as before.
+  const { state: arrived } = useLocation();
+  useEffect(() => { if (arrived?.pick) fileRef.current?.click(); }, [arrived]);
   // The statement being read, for the six boxes (D325): { source: 'drop' | 'card', batchId,
   // fileName, fileType, size, uploaded, facts?, report?, error? }. One at a time, like parsingId.
   const [reading, setReading] = useState(null);
   const settle = useRef(null);
   // Old or New (owner's request, Nov 25): the New style's sheet, several files at once and plain
-  // words when a read stops, side by side with the old boxes until the owner picks one. Per browser.
-  const [importStyle, setImportStyleState] = useState(() => { try { return localStorage.getItem('cashflow_import_style') ?? 'old'; } catch { return 'old'; } });
+  // words when a read stops. New is the default (D509); Old stays one click away. Per browser.
+  const [importStyle, setImportStyleState] = useState(() => { try { return localStorage.getItem('cashflow_import_style') ?? 'new'; } catch { return 'new'; } });
   const setImportStyle = (value) => { setImportStyleState(value); try { localStorage.setItem('cashflow_import_style', value); } catch { /* private window */ } };
   const newStyle = importStyle === 'new';
   // Several files at once (New style): the queue's chips while they're read, then one summary.
@@ -654,8 +663,9 @@ export function Imports({ accounts, people, categories, onChange }) {
       if (result.report) setReports((r) => ({ ...r, [batch.id]: result.report }));
       if (result.opened_with_saved_password) notify(`${file.name} · with a remembered password`, { name: 'statement.unlocked' });
       const facts = result.facts ?? { rows: result.rows_parsed ?? 0 };
-      // In a batch the card's question isn't asked on the way: its box stays amber and the summary asks.
-      await playOut({ ...up, facts, report: result.report, ...(many ? { answered: true } : {}) });
+      // The card's question is asked on the way, in a batch too (D508): the first statement of a new
+      // card creates it, and the next ones, read after, already know it. Closed, the summary asks.
+      await playOut({ ...up, facts, report: result.report });
       invalidate('imports');
       notify(file.name, { name: 'statement.read' });
       const card = facts.card ? [facts.card.name ?? facts.card.issuer, facts.card.mask && `···${facts.card.mask}`].filter(Boolean).join(' ') : null;
@@ -954,7 +964,7 @@ export function Imports({ accounts, people, categories, onChange }) {
     if (stage === 'open' && /password/i.test(message)) {
       return <LockedRow wrong={/didn.t open/i.test(message)} onOpen={openRailUnlock} />;
     }
-    const free = reading.fileType === 'PDF' && method === 'local' && !reading.claude;
+    const free = reading.fileType === 'PDF' && method === 'local' && !reading.claude && !notAStatement(message);
     // A bank the free reader doesn't know: the offer itself is the ask, so no second confirm.
     if (stage === 'find' && free) {
       return <ClaudeOffer compact offer={{ fileName: reading.fileName }} busy={busy} onAccept={() => readWithClaude(reading.batchId)} onDismiss={() => setReading(null)} />;
@@ -964,8 +974,13 @@ export function Imports({ accounts, people, categories, onChange }) {
 
   // A guessed card's question, hung from its Find the card box (D325). Only for a suggestion the
   // app can name; a card it can't match (none, or two sharing the last 4) is picked on the statement.
-  const guessed = reading?.facts?.card_known === 'suggested' ? accounts.find((a) => a.id === reading.facts.account_id) : null;
-  const askCard = guessed ? () => setConfirming({ batchId: reading.batchId, account: guessed, holder: reading.facts.card?.holder ?? null, card: reading.facts.card ?? null }) : undefined;
+  const known = reading?.facts?.card_known;
+  const guessed = known === 'suggested' ? accounts.find((a) => a.id === reading.facts.account_id) : null;
+  // Not known yet (D508): the same popup, on the new-account form; on the list of yours when two share
+  // the last 4, or for a CSV (it names no account, so it's most likely one you have).
+  const askCard = guessed || known === 'none' || known === 'tied'
+    ? () => setConfirming({ batchId: reading.batchId, account: guessed, start: known === 'tied' || (!reading.facts.card && accounts.length > 0) ? 'pick' : 'new', holder: reading.facts.card?.holder ?? null, card: reading.facts.card ?? null })
+    : undefined;
   const answered = (batchId, patch) => setReading((r) => (r && r.batchId === batchId ? { ...r, answered: true, ...patch(r) } : r));
 
   const readingAccount = reading?.facts?.account_id != null ? accounts.find((a) => a.id === reading.facts.account_id) : null;
@@ -1196,6 +1211,25 @@ export function Imports({ accounts, people, categories, onChange }) {
           anchorRef={railStop}
           account={confirming.account}
           accounts={accounts}
+          people={people}
+          batchId={confirming.batchId}
+          start={confirming.start}
+          // A new account from the popup (D508): the same calls as the statement's own form — the new
+          // person first if there is one, then the account, created and attached in one request.
+          onCreate={async (form, credit_limit_cents) => {
+            try {
+              const { new_person, ...fields } = form;
+              const newName = form.person_id === NEW_PERSON ? new_person.trim().replace(/\s+/g, ' ') : null;
+              const person_id = newName ? (await api.personCreate(newName)).id : Number(form.person_id);
+              const res = await api.imports.confirmAccount(confirming.batchId, { create: { ...fields, person_id, credit_limit_cents } });
+              invalidate('reference');
+              await onChange();
+              if (newName) notify(maskName(newName), { name: 'person.added' });
+              return { account: { id: res.account_id, name: fields.name, mask: fields.mask } };
+            } catch (err) {
+              return err.message;
+            }
+          }}
           holder={confirming.holder}
           card={confirming.card}
           // The guessed card, or another picked in the popup (D498). A different bank or kind of

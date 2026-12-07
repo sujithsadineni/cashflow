@@ -207,7 +207,7 @@ export function VividWelcome({ hasData, loaded }) {
   const go = () => {
     whoosh({ dur: 0.45 });
     setLeaving(true);
-    setTimeout(() => navigate(hasData ? '/overview' : '/import'), 500);
+    setTimeout(() => navigate(hasData ? '/overview' : '/import', hasData ? undefined : { state: { pick: true } }), 500);
   };
 
   const year = new Date().getFullYear();

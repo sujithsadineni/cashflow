@@ -7,7 +7,7 @@ import { APPEARANCES, DEFAULT_APPEARANCE, DESIGNS, DEFAULT_DESIGN } from '../lib
  * Privacy mode: it's how one person likes the screen to look, not
  * household data — two people on two browsers can each pick their own.
  *
- * The default is DEFAULT_DESIGN in designs.js (Vivid since D142); a
+ * The default is DEFAULT_DESIGN in designs.js (Glass since D509); a
  * saved choice always wins over it. Components that have a Vivid version branch on
  * `design === 'vivid'`; everything else just keeps rendering Classic.
  */

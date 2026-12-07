@@ -1,4 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react';
+import { monthState } from '../../lib/cards/month-state.js';
 
 /**
  * The shared piece behind both statement calendars in the app: a
@@ -134,7 +135,7 @@ const STATE_LABEL = {
   missing: 'No statement uploaded',
   quiet: 'No activity, so no statement',
   ask: 'Was there a statement? See Review → Silent months',
-  before: 'Before the first statement',
+  before: 'Before its first statement, or before it opened',
 };
 
 function YearArrow({ direction, onClick, disabled }) {
@@ -200,14 +201,7 @@ export function MonthStatusGrid({
         {MONTHS.map((label, i) => {
           const month = i + 1;
           const key = `${year}-${String(month).padStart(2, '0')}`;
-          // A card's months come judged from the server (D269); other accounts use what's on file.
-          const judged = states
-            ? states[key] ?? (todayYM <= year * 12 + month ? 'upcoming' : 'before')
-            : uploadedMonths.has(key) ? 'uploaded' : todayYM <= year * 12 + month ? 'upcoming' : 'missing';
-          // Before the "Member since" its statements print, the account didn't exist yet (D393):
-          // grey, not a missing statement. A month with a statement on file keeps it.
-          const beforeOpening = Boolean(openedOn) && key < openedOn.slice(0, 7) && judged !== 'uploaded';
-          const state = beforeOpening ? 'before' : judged;
+          const state = monthState({ key, states, uploadedMonths, todayYM, openedOn });
           const clickable = !disabled && (clickableStates.includes(state) || Boolean(pending?.has(key)));
           const lands = !disabled && !still && landing?.has(key);
           // Read and waiting for review (D324): on file, not saved yet; outlined in the uploaded colour.
@@ -217,7 +211,7 @@ export function MonthStatusGrid({
               key={month}
               type="button"
               onClick={() => { if (!disabled) onTileClick?.(state, key); }}
-              title={disabled ? undefined : `${label} ${year} — ${pending?.has(key) && state !== 'uploaded' ? 'Read, waiting for review' : glow?.get(key)?.title ?? (beforeOpening ? 'Before the account opened' : STATE_LABEL[state])}${notes?.get(key) ? ` · ${notes.get(key)}` : ''}`}
+              title={disabled ? undefined : `${label} ${year} — ${pending?.has(key) && state !== 'uploaded' ? 'Read, waiting for review' : glow?.get(key)?.title ?? STATE_LABEL[state]}${notes?.get(key) ? ` · ${notes.get(key)}` : ''}`}
               data-state={disabled ? 'disabled' : state}
               className={`month-tile relative flex flex-col items-center justify-center overflow-hidden text-center transition-transform ${
                 compact ? 'gap-0.5 rounded-lg px-3 py-4' : 'gap-1.5 rounded-xl px-4 py-8'

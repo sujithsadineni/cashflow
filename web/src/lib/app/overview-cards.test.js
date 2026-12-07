@@ -5,7 +5,8 @@ import { OVERVIEW_CARDS, toggledSetting, visibleCards, layoutFrom } from './over
 const ALL = OVERVIEW_CARDS.map((c) => c.key);
 
 test('unset means every card on; a save of cards switched off keeps a new card on (D311)', () => {
-  assert.deepEqual(visibleCards(null), ALL);
+  assert.deepEqual(visibleCards(null), ALL.filter((k) => k !== 'india_transfer' && k !== 'zelle'), 'a new install starts without the household cards (D506)');
+  assert.deepEqual(visibleCards({ hidden: [] }), ALL);
   assert.deepEqual(visibleCards({ hidden: ['zelle'] }), ALL.filter((k) => k !== 'zelle'));
   assert.deepEqual(visibleCards({ hidden: ['a_card_since_removed'] }), ALL);
 });

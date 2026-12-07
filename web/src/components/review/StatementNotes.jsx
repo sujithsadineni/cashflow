@@ -18,7 +18,7 @@ const HOLD_MS = 4500;
 // One line tall: the box beside it is the same.
 export const NOTES_BOX = 'h-[2.625rem] rounded-xl border border-rule px-3.5';
 
-export function StatementNotes({ notes, onFocusRow, onFocusFigure, arriving = false, empty = 'Nothing new on this statement.' }) {
+export function StatementNotes({ notes, onFocusRow, onFocusFigure, arriving = false, empty = 'Nothing unusual on this statement.' }) {
   const [at, setAt] = useState(0);
   const [held, setHeld] = useState(false);
   const count = useRef(notes.length);

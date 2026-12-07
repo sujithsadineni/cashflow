@@ -278,7 +278,7 @@ export function GlassWelcome({ hasData, loaded, accounts = [] }) {
     whoosh({ dur: 0.5, gain: 0.05 });
     chord([523.25, 783.99, 1046.5], { dur: 0.5, gain: 0.03 });
     setDive({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
-    setTimeout(() => navigate(hasData ? '/overview' : '/import'), 650);
+    setTimeout(() => navigate(hasData ? '/overview' : '/import', hasData ? undefined : { state: { pick: true } }), 650);
   };
 
   const toggleSound = () => { setSoundEnabled(!soundOn); setSoundOn(!soundOn); };

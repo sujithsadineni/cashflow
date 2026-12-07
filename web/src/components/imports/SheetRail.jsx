@@ -86,7 +86,7 @@ export function BatchSummary({ rows, batches, still, onReview, onUnlock, onClaud
     if (!b) return { ...r, kind: 'needs', note: r.note, action: null };
     if (status === 'APPROVED') return { ...r, kind: 'done', note: `${b.rows_approved} rows saved`, action: ['Open', () => onReview(b.id)] };
     if (status === 'REVIEW') return { ...r, kind: 'done', note: `${b.rows_parsed} rows read · ready to review`, action: ['Review', () => onReview(b.id)] };
-    if (status === 'NEEDS_ACCOUNT') return { ...r, kind: 'needs', note: `${b.rows_parsed} rows read · which card is it?`, action: ['Pick its card', () => onReview(b.id)] };
+    if (status === 'NEEDS_ACCOUNT') return { ...r, kind: 'needs', note: `${b.rows_parsed} rows read · which account is it?`, action: ['Pick its account', () => onReview(b.id)] };
     if (status === 'FAILED' && /password/i.test(b.error_message ?? '')) return { ...r, kind: 'needs', note: 'Has a password', action: ['Unlock…', (e) => onUnlock(b, e.currentTarget)] };
     if (status === 'FAILED' && b.file_type === 'PDF' && b.parse_method === 'local') return { ...r, kind: 'needs', note: r.note, action: ['Read with Claude…', () => onClaude(b)] };
     return { ...r, kind: 'needs', note: r.note, action: null };

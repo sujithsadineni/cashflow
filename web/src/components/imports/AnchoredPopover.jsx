@@ -37,12 +37,21 @@ function useAnchor(anchorRef) {
   return rect;
 }
 
-export function AnchoredPopover({ anchorRef, label, busy = false, onClose, as = 'div', onSubmit, children }) {
+export function AnchoredPopover({ anchorRef, label, busy = false, onClose, as = 'div', onSubmit, wide = false, children }) {
   const still = useReducedMotion();
   const rect = useAnchor(anchorRef);
   // Inside the page's AnimatePresence it stays on screen while it closes: ignore Esc and clicks then.
   const present = useIsPresent();
   const live = present && !busy;
+
+  // The new-account form is tall (D508): on a short screen its box goes up near the top first, so
+  // the form fits under it with Create in reach.
+  useEffect(() => {
+    const el = anchorRef.current;
+    if (!wide || !el || window.innerHeight - el.getBoundingClientRect().bottom > 560) return;
+    el.style.scrollMarginTop = '72px';
+    el.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+  }, [wide, anchorRef, still]);
 
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape' && live) onClose(); };
@@ -56,7 +65,8 @@ export function AnchoredPopover({ anchorRef, label, busy = false, onClose, as = 
   const hole = { x: rect.left - pad, y: rect.top - pad, w: rect.width + pad * 2, h: rect.height + pad * 2 };
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const width = Math.min(WIDTH, vw - 32);
+  // The new-account form (D508) needs two columns.
+  const width = Math.min(wide ? 460 : WIDTH, vw - 32);
   const left = Math.min(Math.max(16, rect.left + rect.width / 2 - width / 2), vw - 16 - width);
   const below = vh - (hole.y + hole.h) > 210;
   const caretX = Math.min(Math.max(18, rect.left + rect.width / 2 - left), width - 18);
@@ -81,7 +91,9 @@ export function AnchoredPopover({ anchorRef, label, busy = false, onClose, as = 
         exit={still ? { opacity: 0, transition: { duration: 0 } } : { ...tucked, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
         transition={still ? { duration: 0 } : { ...SPRING, delay: 0.04 }}
         className="apple-pane fixed z-[62] rounded-2xl border border-rule bg-raised p-3 shadow-[0_16px_40px_-16px_rgb(0_0_0/0.45)]"
-        style={{ left, width, originX: `${caretX}px`, originY: below ? '0px' : '100%', pointerEvents: present ? 'auto' : 'none', ...(below ? { top: hole.y + hole.h + GAP } : { bottom: vh - hole.y + GAP }) }}>
+        style={{ left, width, originX: `${caretX}px`, originY: below ? '0px' : '100%', pointerEvents: present ? 'auto' : 'none', ...(below ? { top: hole.y + hole.h + GAP } : { bottom: vh - hole.y + GAP }),
+          // Still too short (a phone on its side): the form scrolls inside rather than off the screen.
+          ...(wide && { maxHeight: below ? vh - (hole.y + hole.h + GAP) - 12 : hole.y - GAP - 12, overflowY: 'auto' }) }}>
         {/* The caret, pointing at the anchor. */}
         <span aria-hidden="true" className={`absolute size-3 rotate-45 border-rule bg-raised ${below ? '-top-1.5 border-l border-t' : '-bottom-1.5 border-b border-r'}`}
           style={{ left: caretX - 6 }} />

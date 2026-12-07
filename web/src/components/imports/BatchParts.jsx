@@ -13,7 +13,7 @@ import { PRIMARY, QUIET } from './batch-buttons';
 const STATUS_LABELS = {
   UPLOADED: 'Not read yet',
   PARSING: 'Reading',
-  NEEDS_ACCOUNT: 'Pick its card',
+  NEEDS_ACCOUNT: 'Pick its account',
   REVIEW: 'To review',
   APPROVED: 'Saved',
   FAILED: "Couldn't read",

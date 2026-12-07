@@ -79,7 +79,7 @@ const VIVID_ACCENT = {
   purple: { tile: 'bg-vivid-purple', soft: 'bg-vivid-purple/10' },
   pink: { tile: 'bg-vivid-pink', soft: 'bg-vivid-pink/10' },
 };
-const VIVID_TONE = { earn: 'text-vivid-green', spend: 'text-vivid-loss', ink: 'text-ink' };
+const VIVID_TONE = { earn: 'text-vivid-green', spend: 'text-vivid-loss', ink: 'text-ink', faint: 'text-faint' };
 
 function VividSummaryCard({ label, value, tone, caption, icon, accent, compact }) {
   const { tile, soft } = VIVID_ACCENT[accent] ?? VIVID_ACCENT.green;

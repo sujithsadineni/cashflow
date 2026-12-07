@@ -26,6 +26,7 @@ export const OVERVIEW_CARDS = [
 ];
 
 export const OVERVIEW_CARDS_SETTING_KEY = 'overview_cards';
+const NEW_INSTALL_HIDDEN = ['india_transfer', 'zelle'];
 
 /**
  * The cards on, from the saved setting (D311). It's saved as the cards
@@ -37,7 +38,9 @@ export const OVERVIEW_CARDS_SETTING_KEY = 'overview_cards';
 export function visibleCards(saved) {
   const all = OVERVIEW_CARDS.map((c) => c.key);
   if (Array.isArray(saved)) return all.filter((k) => saved.includes(k));
-  const hidden = saved?.hidden ?? [];
+  // Never saved, a new install (D506): the household-specific cards start off, so a newcomer
+  // isn't shown To India and Zelle they may never use. Settings → Overview cards turns them on.
+  const hidden = saved?.hidden ?? NEW_INSTALL_HIDDEN;
   return all.filter((k) => !hidden.includes(k));
 }
 
