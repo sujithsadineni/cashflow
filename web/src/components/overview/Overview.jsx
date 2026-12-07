@@ -79,6 +79,8 @@ const VIEW_MODES = [
   { value: 'ytd', label: 'YTD' },
 ];
 
+const incomeCurrentOf = (data) => data.spend.current_income_cents ?? 0;
+
 export function Overview({ accounts = [], people = [], onChange }) {
   // The month and Month/YTD live in the address, remembered for this tab (D380).
   const { month, span: viewMode, setMonth, setSpan: setViewMode } = useOverviewView();
@@ -121,13 +123,16 @@ export function Overview({ accounts = [], people = [], onChange }) {
   const spent = isYtd ? spentYtd : spentCurrent;
   const prevSpent = Math.abs(data.spend.previous_spend_cents);
   const diff = spentCurrent - prevSpent;
+  // This month is still under way (D427): its statements arrive after it closes, so set against a
+  // whole month it always looks lower. Said as last month's figure, not an arrow, until it's over.
+  const inProgress = !isYtd && month === currentMonth();
+  const nothingYet = inProgress && spentCurrent === 0 && incomeCurrentOf(data) === 0;
   const driver = whereNow.data && whereBefore.data ? spendDriver(whereNow.data.categories, whereBefore.data.categories, diff) : null;
   const incomeCurrent = data.spend.current_income_cents ?? 0;
   const incomeYtd = data.spend.year_to_date_income_cents ?? 0;
   const income = isYtd ? incomeYtd : incomeCurrent;
   const savings = data.savings ?? { current_savings_cents: 0, year_to_date_savings_cents: 0 };
   const savingsValue = isYtd ? savings.year_to_date_savings_cents : savings.current_savings_cents;
-  const savingsNegative = savingsValue < 0;
   const loans = data.loans ?? { total_owed_cents: 0, nearest_deadline: null, loan_count: 0 };
   const loanTypes = loans.loan_types ?? [];
   // The card never hides — it shows what was actually owed AS OF the
@@ -161,7 +166,7 @@ export function Overview({ accounts = [], people = [], onChange }) {
   // A flow: its total, or a dash in ink when there's nothing (D311).
   const flow = (key, tone) => {
     const cents = secondaryValue(key);
-    return cents === 0 ? { tone: 'ink', value: '—', caption: none } : { tone, value: formatMoney(cents), caption: periodCaption };
+    return cents === 0 ? { tone: 'faint', value: '—', caption: none } : { tone, value: formatMoney(cents), caption: periodCaption };
   };
   const SECONDARY = {
     cashback_interest: { accent: 'green', icon: <CashbackIcon />, ...flow('cashback_interest', 'earn') },
@@ -206,9 +211,11 @@ export function Overview({ accounts = [], people = [], onChange }) {
         animated
         value={spent ? `−${formatMoney(spent)}` : formatMoney(0)} // no minus on nothing spent (D253)
         caption={
-          !isYtd && prevSpent > 0 && diff !== 0
-            ? `${diff > 0 ? '↑' : '↓'} ${formatMoney(Math.abs(diff))} vs last month${driver ? `, mostly ${driver}` : ''}`
-            : periodCaption
+          inProgress && prevSpent > 0
+            ? `${formatMoney(prevSpent)} in ${monthLong(lastMonth).split(" ")[0]}`
+            : !isYtd && prevSpent > 0 && diff !== 0
+              ? `${diff > 0 ? '↑' : '↓'} ${formatMoney(Math.abs(diff))} vs last month${driver ? `, mostly ${driver}` : ''}`
+              : periodCaption
         }
         onClick={() => setDialog('spend')}
       />
@@ -239,7 +246,7 @@ export function Overview({ accounts = [], people = [], onChange }) {
         label="Savings"
         accent="purple"
         icon={<SavingsIcon />}
-        tone={savingsValue === 0 ? 'ink' : savingsNegative ? 'spend' : 'earn'}
+        tone={savingsValue > 0 ? 'earn' : 'ink'} // money moved into savings isn't a loss, so never spend red
         animated
         value={formatMoney(savingsValue)}
         caption={periodCaption}
@@ -258,13 +265,21 @@ export function Overview({ accounts = [], people = [], onChange }) {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="🏠" tint="bg-vivid-green/15">Overview</PageTitle>
-          <p className="mt-1 text-sm text-muted">Calendar months, not statement periods.</p>
+          <p className="mt-1 text-sm text-muted">Calendar months, not statement periods</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <MonthPicker value={month} onChange={setMonth} />
           <Segmented value={viewMode} onChange={setViewMode} options={VIEW_MODES} />
         </div>
       </header>
+
+      {/* Early in a month nothing has arrived yet (D427): say so, rather than a page of $0.00. */}
+      {nothingYet && (
+        <p className="-mt-2 mb-4 text-[13px] text-muted">
+          No {monthLong(month)} statements yet, so this month is empty.{' '}
+          <button type="button" onClick={() => setMonth(lastMonth)} className="font-medium text-info hover:underline">See {monthLong(lastMonth)}</button>
+        </p>
+      )}
 
       {layout === 'rail' ? (
         // Stats rail (D378): every number in one column, the card beside it at full height.

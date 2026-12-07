@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeAction, describeDetail, fieldLabel, formatValue, subjectOf, collapseRuns } from './activity-format.js';
+import { describeAction, describeDetail, fieldLabel, formatValue, subjectOf, collapseRuns, readable } from './activity-format.js';
 
 // Real detail shapes, copied from this household's audit_log.
 const lookup = {
@@ -107,4 +107,20 @@ test('a run of the same change is one row with a count (D313)', () => {
   const rows = collapseRuns([e(5, '26'), e(4, '26'), e(3, '25'), e(2, '10'), e(1, '10', 'loan.updated', 'BofA')]);
   assert.deepEqual(rows.map((r) => [r.id, r.count]), [[5, 3], [2, 1], [1, 1]]);
   assert.deepEqual(rows[0].members.map((m) => m.id), [5, 4, 3]);
+});
+
+test('a Location change reads in words, old and new entries alike (D474)', () => {
+  const now = describeDetail({ changes: { location: { from: 'As the statement says', to: '1 Made Up Rd, Mapleton, GA' } } });
+  assert.deepEqual(now.changes, [{ label: 'Location', from: 'As the statement says', to: '1 Made Up Rd, Mapleton, GA' }]);
+  const old = describeDetail({ before: { how: 'town', city: 'Mapleton', state: 'GA' }, after: { how: 'none' } });
+  assert.deepEqual(old.changes, [{ label: 'Location', from: 'Mapleton, GA', to: 'Online' }]);
+  assert.equal(describeAction('transaction.place_cleared').label, 'Location back to the statement');
+});
+
+test('readable: internal keys and stored filenames as words (D490)', () => {
+  assert.equal(readable('costco|monthly|-1055'), 'Costco · monthly · $10.55');
+  assert.equal(readable('d364 power|monthly|variable'), 'D364 power · monthly · amount varies');
+  assert.equal(readable('1795117470118_zolve_credit_statement_35ec3565-1eba-456a-8f3b-dd47e24a1b2c.pdf'), 'zolve_credit_statement.pdf');
+  assert.equal(readable('Costco'), 'Costco');
+  assert.equal(readable(null), null);
 });

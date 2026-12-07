@@ -13,19 +13,19 @@ export default defineConfig({
   base: process.env.VITE_BASE ?? '/',
 
   server: {
-    port: 5173,
+    port: 5175,
 
     /**
      * The proxy.
      *
      * Anything the browser requests at /api/... is forwarded to the
-     * backend on port 4000. So your React code writes:
+     * backend on port 4010. So your React code writes:
      *
      *     fetch('/api/people')
      *
      * and never mentions a port. Two things fall out of that:
      *
-     *   1. No CORS. The browser thinks everything came from :5173,
+     *   1. No CORS. The browser thinks everything came from :5175,
      *      because as far as it can tell, it did.
      *   2. This is how it deploys. In production a reverse proxy does
      *      the same job and the frontend code doesn't change.
@@ -34,7 +34,7 @@ export default defineConfig({
       '/api': {
         // 127.0.0.1, not localhost: see CLAUDE.md's gotchas. API_URL lets the
         // demo recorder point a second dev server at a demo API.
-        target: process.env.API_URL ?? 'http://127.0.0.1:4000',
+        target: process.env.API_URL ?? 'http://127.0.0.1:4010',
         changeOrigin: true,
       },
     },

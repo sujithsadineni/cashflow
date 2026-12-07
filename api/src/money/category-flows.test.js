@@ -16,6 +16,8 @@ test('to India by the service that carried it', () => {
   assert.equal(indiaKind({ merchant: 'Frex', description: 'Fbo Frex (Tradit Frex - Tra Web ID: 1' }), 'frex');
   assert.equal(indiaKind({ merchant: null, description: 'Payment Sent 03/12 Rmtly* R4C63 Remitly.Com W' }), 'remitly');
   assert.equal(indiaKind({ merchant: null, description: 'CYBRID-CROBO.MON a1b2' }), 'crobo');
+  assert.equal(indiaKind({ merchant: 'ICICI Bank', description: 'ICICI Bank Limi DES:EDI PAYMTS' }), 'icici');
+  assert.equal(indiaKind({ merchant: null, description: 'WIRE OUT SOMEWHERE' }), 'other');
 });
 
 test('an explorer response: the year, the year before to the same month, the years on file (D286)', () => {

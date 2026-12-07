@@ -43,12 +43,30 @@ import { scheduleBackups } from './core/backup.js';
 import { alertsRouter } from './routes/alerts.js';
 import { appSettingsRouter } from './routes/app-settings.js';
 import { pdfPasswordsRouter } from './routes/pdf-passwords.js';
+import { mapRouter } from './routes/map.js';
+import { loadRouter, loadStreets } from './places/roads.js';
+import { loadPins } from './places/homes.js';
+import { loadStores } from './places/stores.js';
+import { loadHotels } from './places/lodging.js';
+import { loadLocal } from './places/local.js';
 
 const app = express();
-const PORT = process.env.PORT || 4000;
+const PORT = process.env.PORT || 4010;
 
 app.use(express.json({ limit: '1mb' }));
 app.use(pinoHttp({ logger }));
+
+// No login (D105), so only this machine may talk to the API: the Host must be a
+// loopback name (stops DNS rebinding) and a browser Origin, when sent, must be
+// one too (stops other websites' simple requests). 2026-11-24 security audit.
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  let originOk = !origin;
+  if (origin) { try { originOk = LOOPBACK.test(new URL(origin).host); } catch { originOk = false; } }
+  if (LOOPBACK.test(req.headers.host ?? '') && originOk) return next();
+  res.status(403).json({ error: 'cashflow only answers this computer' });
+});
 
 // ---------------------------------------------------------------
 // Health
@@ -118,6 +136,7 @@ app.use('/api/backups', backupsRouter);
 app.use('/api/alerts', alertsRouter);
 app.use('/api/app-settings', appSettingsRouter);
 app.use('/api/pdf-passwords', pdfPasswordsRouter);
+app.use('/api/map', mapRouter);                   // /api/map/month, places (D446)
 
 // Card carousel images only — never the statement files themselves,
 // those stay server-only and reachable exclusively through the import
@@ -182,8 +201,14 @@ async function start() {
   }
   for (const name of changed) logger.warn({ migration: name }, 'an applied migration was edited; put changes in a new file');
 
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
     logger.info(`cashflow api listening on http://localhost:${PORT}`);
+    // The Map's offline data (roads, homes, stores, hotels) read now, in the background, so the
+    // first month opened answers in well under a second instead of waiting for it (D462).
+    setTimeout(() => {
+      const t = Date.now();
+      try { loadRouter(); loadStreets(); loadPins(); loadStores(); loadHotels(); loadLocal(); logger.info({ ms: Date.now() - t }, 'map data ready'); } catch (err) { logger.warn({ err }, 'map data not loaded'); }
+    }, 0);
   });
 
   // A daily copy of the database and the statement PDFs (D205). Off for a

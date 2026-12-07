@@ -86,7 +86,14 @@ router.post('/:id/parse', async (req, res, next) => {
       await audit({ action: 'import.claude_approved', entityType: 'import_batch', entityId: id, detail: { from: 'local' } });
     }
 
-    await query(`UPDATE import_batch SET status = 'PARSING', error_message = NULL WHERE id = $1`, [id]);
+    // Claim the batch in one statement: of two requests that both passed the
+    // check above, only one gets the row back (2026-11-24 security audit).
+    const claimed = await query(
+      `UPDATE import_batch SET status = 'PARSING', error_message = NULL
+        WHERE id = $1 AND status IN ('UPLOADED', 'FAILED') RETURNING id`,
+      [id],
+    );
+    if (claimed.rowCount === 0) return res.status(409).json({ error: 'This import is already being read' });
 
     let fileContents;
     try {

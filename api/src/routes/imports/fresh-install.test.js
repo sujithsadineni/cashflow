@@ -190,3 +190,19 @@ test('naming a section for someone already on the card (or taken off) fills them
   const back = (await query('SELECT printed_name, card_ending, is_active, role FROM account_member WHERE id = $1', [added.member_id])).rows[0];
   assert.deepEqual([back.printed_name, back.card_ending, back.is_active, back.role], [null, null, false, 'additional']);
 });
+
+test('two parses of one import at once: one reads it, the other gets 409, rows are not doubled (audit 2026-11-24)', { skip }, async () => {
+  const batch = await (await upload('race.csv', BANK_CSV.replace('3200.00', '3201.00'))).json();
+  const res = await Promise.all([send('POST', `/imports/${batch.id}/parse`), send('POST', `/imports/${batch.id}/parse`)]);
+  assert.deepEqual(res.map((r) => r.status).sort(), [200, 409]);
+  const { rows } = await query('SELECT count(*)::int AS n FROM staged_transaction WHERE import_batch_id = $1', [batch.id]);
+  assert.equal(rows[0].n, 3);
+});
+
+test('only this computer may call the API: a foreign Host or another site\'s Origin gets 403 (audit 2026-11-24)', { skip }, async () => {
+  assert.equal((await fetch(`${base}/people`, { headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await fetch(`${base}/people`, { headers: { origin: 'http://localhost:5175' } })).status, 200);
+  const { request } = await import('node:http');
+  const status = await new Promise((ok, fail) => request(`${base}/people`, { headers: { host: 'rebind.example:4010' } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', fail).end());
+  assert.equal(status, 403);
+});

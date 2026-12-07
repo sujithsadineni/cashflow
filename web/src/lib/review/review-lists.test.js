@@ -29,3 +29,10 @@ test('silent months by card: to answer first, newest first', () => {
   assert.deepEqual(rows.map((r) => [r.name, r.summary]), [['Cash Magnet', '1 to answer · 2 silent months'], ['Frontier', '1 silent month']]);
   assert.deepEqual(rows[0].quiet.map((q) => [q.month, q.answered]), [['Jun 2026', true], ['Mar 2025', false]]);
 });
+
+test('a statement waiting to approve puts its account first, saying so (D426)', async () => {
+  const { statementAccounts } = await import('./review-lists.js');
+  const rows = statementAccounts({ view: { upload: [], problems: [] }, statements: [], waiting: [{ batch_id: 561, account_id: 15, account_name: 'Blue Cash Everyday', mask: '5213', pending_count: 4 }] });
+  assert.equal(rows[0].worst, 'waiting');
+  assert.equal(rows[0].summary, '1 to approve');
+});

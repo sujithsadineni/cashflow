@@ -281,10 +281,14 @@ summaryRouter.get('/credit', async (req, res, next) => {
     const now = new Date();
     const through = Number(year) < now.getFullYear() ? 12 : Number(year) > now.getFullYear() ? 0 : now.getMonth() + 1;
     const { rows } = await query(
-      `SELECT to_char(m.month, 'YYYY-MM') AS month, a.id, a.name, a.nickname, a.mask, a.account_type, a.is_active,
+      `SELECT to_char(m.month, 'YYYY-MM') AS month, a.id, a.name, a.nickname, a.mask, a.account_type, a.is_active, a.closing_day,
+              -- The newest statement's balance and date, against the last limit printed (Nov 16): Zolve's
+              -- 2026 statements print none, and its June figures stood in for October's.
               CASE WHEN cl.as_of IS NOT NULL THEN json_build_object(
-                'credit_limit_cents', cl.credit_limit_cents, 'available_credit_cents', cl.available_credit_cents,
-                'closing_balance_cents', cl.closing_balance_cents, 'as_of', cl.as_of)
+                'credit_limit_cents', cl.credit_limit_cents,
+                'available_credit_cents', CASE WHEN ns.as_of = cl.as_of THEN cl.available_credit_cents END,
+                'closing_balance_cents', COALESCE(ns.closing_balance_cents, cl.closing_balance_cents), 'as_of', COALESCE(ns.as_of, cl.as_of),
+                'limit_as_of', CASE WHEN ns.as_of IS DISTINCT FROM cl.as_of THEN cl.as_of END)
               WHEN a.credit_limit_manual_cents IS NOT NULL AND ns.as_of IS NOT NULL THEN json_build_object(
                 'credit_limit_cents', a.credit_limit_manual_cents, 'available_credit_cents', NULL,
                 'closing_balance_cents', ns.closing_balance_cents, 'as_of', ns.as_of, 'source', 'manual') END AS credit_line
@@ -308,7 +312,18 @@ summaryRouter.get('/credit', async (req, res, next) => {
       const { month: _m, ...card } = r;
       months.at(-1).cards.push(card);
     }
-    res.json({ year: Number(year), years: years.map((y) => y.y), through_month: through, months });
+    // Each open card's latest statement on file, whatever month is picked (owner's request, Nov 16):
+    // what it closed, owed, asks and when, so the row can say which statement is the newest.
+    const { rows: latest } = await query(
+      `SELECT DISTINCT ON (s.account_id) s.account_id, to_char(s.period_start, 'YYYY-MM-DD') AS period_start,
+              to_char(s.period_end, 'YYYY-MM-DD') AS period_end, s.closing_balance_cents, s.minimum_payment_cents,
+              to_char(s.payment_due_date, 'YYYY-MM-DD') AS payment_due_date, s.apr_purchase_bps, s.total_payments_cents,
+              s.total_spend_cents, s.credit_limit_cents
+         FROM statement s JOIN account a ON a.id = s.account_id
+        WHERE a.account_type = 'CREDIT_CARD' AND a.is_active
+        ORDER BY s.account_id, s.period_end DESC`);
+    res.json({ year: Number(year), years: years.map((y) => y.y), through_month: through, months,
+      latest: Object.fromEntries(latest.map(({ account_id, ...st }) => [account_id, st])) });
   } catch (err) {
     next(err);
   }

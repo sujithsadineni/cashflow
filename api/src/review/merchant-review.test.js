@@ -72,3 +72,28 @@ test('buildCanonicalMerchants: one entry per normalized name, most common casing
   assert.equal(map.get('shell').name, 'SHELL'); // tie at 5 → alphabetical ('S' 'H' < 'S' 'h')
   assert.equal(map.size, 2);
 });
+
+test('a brand\'s product and two different brands are never "similar" (D420)', () => {
+  const canonical = new Map([
+    ['uber', { name: 'Uber', count: 30, tokens: ['uber'] }],
+    ['express', { name: 'Express', count: 5, tokens: ['express'] }],
+    ['cicis pizza', { name: 'Cicis Pizza', count: 9, tokens: ['cicis', 'pizza'] }],
+  ]);
+  assert.deepEqual(matchMerchant({ merchant: 'Uber Eats', description: 'UBER *EATS', ownCount: 3 }, canonical), { action: 'none' });
+  assert.deepEqual(matchMerchant({ merchant: 'American Express', description: 'AMERICAN EXPRESS', ownCount: 2 }, canonical), { action: 'none' });
+  assert.equal(matchMerchant({ merchant: 'Pl Cicis Pizza', description: 'PL CICIS PIZZA', ownCount: 1 }, canonical).action, 'flag');
+});
+
+test('similar means a code or words added to a name, not any name containing another (D420)', () => {
+  const canonical = new Map([
+    ['panda express', { name: 'Panda Express', count: 9, tokens: ['panda', 'express'] }],
+    ['ross', { name: 'Ross', count: 9, tokens: ['ross'] }],
+    ['express', { name: 'Express', count: 9, tokens: ['express'] }],
+  ]);
+  const ask = (merchant) => matchMerchant({ merchant, description: merchant.toUpperCase(), ownCount: 1 }, canonical);
+  assert.equal(ask('Ross Stores').merchant, 'Ross');
+  assert.equal(ask('Atl Panda Express').merchant, 'Panda Express');
+  assert.deepEqual(ask('Edge Express Car Wash'), { action: 'none' });
+  assert.deepEqual(ask('Sample Panda'), { action: 'none' });
+});
+

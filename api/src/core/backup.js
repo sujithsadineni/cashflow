@@ -21,7 +21,6 @@ import { audit } from './audit.js';
 import { logger } from './logger.js';
 
 export const KEEP = 30;
-export const EVERY_MS = 24 * 60 * 60 * 1000;
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
 export const backupDir = () => process.env.BACKUP_DIR || path.join(os.homedir(), 'cashflow-backups');
 
@@ -36,8 +35,17 @@ export function toPrune(names, keep = KEEP) {
   return names.filter((n) => /^cashflow-\d{4}-\d{2}-\d{2}-\d{4}\.dump$/.test(n)).sort().reverse().slice(keep);
 }
 
-/** Due when there's no backup yet, or the last one is a day old. */
-export const isDue = (lastAt, now = Date.now()) => !lastAt || now - Date.parse(lastAt) >= EVERY_MS;
+/**
+ * Due when there's no backup yet, or the last one was on an earlier day (this computer's calendar).
+ * It was "a day old", 24 hours, so each day's ran a little later than the last (D432); now the first
+ * check of a new day runs it, at startup or within three hours.
+ */
+const localDay = (ms) => { const d = new Date(ms); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+// An unreadable or future date counts as due, so a bad stored value can't switch backups off.
+export const isDue = (lastAt, now = Date.now()) => {
+  const at = Date.parse(lastAt);
+  return !lastAt || !(at <= now) || localDay(at) < localDay(now);
+};
 
 function pgDump(file) {
   return new Promise((resolve, reject) => {
@@ -76,7 +84,10 @@ export function runBackup({ reason = 'manual' } = {}) {
     const from = path.join(REPO_ROOT, 'data');
     const to = path.join(root, 'data');
     const before = await countFiles(to);
-    await cp(from, to, { recursive: true, force: false, errorOnExist: false }).catch((err) => {
+    // Never the PDF-password key: it must not sit beside the dumps that hold the
+    // encrypted passwords (D336; 2026-11-24 security audit).
+    const notKey = (src) => path.basename(src) !== '.pdf-password-key';
+    await cp(from, to, { recursive: true, force: false, errorOnExist: false, filter: notKey }).catch((err) => {
       if (err.code !== 'ENOENT') throw err;
     });
     const statements = await countFiles(to);

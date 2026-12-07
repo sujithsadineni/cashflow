@@ -39,7 +39,7 @@ test('Barclays: the promo line, with the standard rate printed just before it', 
 test('BofA: several promos on one card, each with its own type, offer and standard rate', () => {
   assert.deepEqual(extractPromos([{ text: BOFA }]), [
     { kind: 'balance_transfer', label: 'Balance transfer promotion', offer_id: 'AB12-34567', apr_bps: 399, standard_apr_bps: 2749, end_date: '2027-02-13', balance_subject_cents: 100000 },
-    { kind: 'cash_advance', label: 'Direct deposit promotion', offer_id: 'LR25-00001', apr_bps: 0, standard_apr_bps: 2824, end_date: '2027-10-13', balance_subject_cents: 555055 },
+    { kind: 'balance_transfer', label: 'Balance transfer to your bank (direct deposit)', offer_id: 'LR25-00001', apr_bps: 0, standard_apr_bps: 2824, end_date: '2027-10-13', balance_subject_cents: 555055 },
   ]);
 });
 

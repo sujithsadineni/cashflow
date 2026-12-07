@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { monthGrid, shiftMonth, billMarks, billTabs } from './calendar.js';
+import { monthGrid, shiftMonth, billMarks, billTabs, heatMax, otherRows } from './calendar.js';
 
 test('the month as weeks, Sunday first (D321)', () => {
   const cells = monthGrid('2026-10');
@@ -35,4 +35,22 @@ test('the tabs: due, later, paid, late, paused and ended', () => {
     { id: 5, name: 'E', state: 'upcoming', month: { status: 'none' } },
   ], '2026-10', '2026-10');
   assert.deepEqual(Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.map((b) => b.name)])), { due: ['A'], later: ['E'], paid: ['B'], late: ['C'], off: ['D'] });
+});
+
+test('a typical busy day fills the grey, not the one huge day (D445)', () => {
+  assert.equal(heatMax([]), 0);
+  assert.equal(heatMax([0, 0]), 0);
+  const days = [2_000_000, ...Array.from({ length: 19 }, (_, i) => (i + 1) * 1000)];
+  assert.equal(heatMax(days), 19000, 'the $20,000 day is left out of the scale');
+});
+
+test('a day\'s other rows leave out its charged bills, once each (D445)', () => {
+  const rows = [
+    { id: 1, merchant: 'HBO Max', amount_cents: -589 },
+    { id: 2, merchant: 'Kroger', amount_cents: -589 },
+    { id: 3, merchant: 'HBO Max', amount_cents: -589 },
+    { id: 4, merchant: 'Spectrum', amount_cents: -4000 },
+  ];
+  const marks = [{ state: 'paid', merchant: 'hbo max', cents: 589 }, { state: 'upcoming', merchant: 'spectrum', cents: 4000 }];
+  assert.deepEqual(otherRows(rows, marks).map((t) => t.id), [2, 3, 4]);
 });

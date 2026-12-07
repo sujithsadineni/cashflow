@@ -12,6 +12,7 @@
 
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
+import { safeScale } from './pdf-pages.js';
 
 const RENDER_SCALE = 2; // ~144 DPI equivalent — legible without an oversized image
 
@@ -20,7 +21,7 @@ export async function renderPageToPng(buffer, pageNumber, password) {
   const doc = await loadingTask.promise;
   try {
     const page = await doc.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: RENDER_SCALE });
+    const viewport = page.getViewport({ scale: safeScale(page, RENDER_SCALE) });
 
     const canvas = createCanvas(viewport.width, viewport.height);
     const context = canvas.getContext('2d');

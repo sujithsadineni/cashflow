@@ -10,7 +10,7 @@ const card = (id, limit, owed, over = {}) => ({
 });
 
 test('a card\'s share of its limit, from the same statement', () => {
-  assert.deepEqual(cardUtilisation(card(1, 1000000, 250000)), { used: 250000, limit: 1000000, pct: 25, tone: 'muted', asOf: '2026-09-24', available: 750000, availableEstimated: false, manual: false });
+  assert.deepEqual(cardUtilisation(card(1, 1000000, 250000)), { used: 250000, limit: 1000000, pct: 25, tone: 'muted', asOf: '2026-09-24', available: 750000, availableEstimated: false, manual: false, limitAsOf: null });
 });
 
 test('a credit balance owes nothing; no limit printed is no figure, not zero', () => {
@@ -91,4 +91,50 @@ test('credit used month by month: the household each month, nothing for months s
     { month: '2026-03', cards: [card(1, null, 0, { credit_line: line(1000000, 900000) })] },
   ] };
   assert.deepEqual(creditMonths(data).map((m) => m.household?.pct ?? null), [20, 50, null]);
+});
+
+test('a month of credit splits into balance-transfer cards, everyday and unused (Nov 16)', async () => {
+  const { creditGroups, daysOld } = await import('./utilisation.js');
+  const card = (id, used, limit) => ({ id, name: `Card ${id}`, account_type: 'CREDIT_CARD', credit_line: { credit_limit_cents: limit, closing_balance_cents: used, as_of: '2026-11-05' } });
+  const cards = [card(1, 1_968_120, 2_400_000), card(2, 44_921, 2_100_000), card(3, 0, 900_000), card(4, 3_994_142, 4_000_000)];
+  const loans = [
+    { loan_type: 'balance_transfer', linked_account_id: 1, start_date: '2026-09-10', deadline_date: '2027-04-05' },
+    { loan_type: 'balance_transfer', linked_account_id: 4, start_date: '2026-12-01', deadline_date: '2027-11-13' }, // not yet
+    { loan_type: 'balance_transfer', linked_account_id: 2, start_date: '2024-11-04', deadline_date: '2026-01-13' }, // over
+    { loan_type: 'car', linked_account_id: null },
+    { loan_type: 'balance_transfer', linked_account_id: 1, start_date: null, deadline_date: '2027-04-05', is_active: false }, // closed, merged
+  ];
+  const g = creditGroups(cards, loans, '2026-11');
+  assert.deepEqual(g.transfers.rows.map(([a]) => a.id), [1]);
+  assert.equal(g.transfers.used, 1_968_120);
+  assert.deepEqual(g.transfers.loans.map((l) => l.deadline_date), ['2027-04-05']);
+  assert.deepEqual(g.everyday.rows.map(([a]) => a.id), [4, 2], 'the highest share first');
+  assert.equal(g.everyday.pct, Math.round((100 * (3_994_142 + 44_921)) / (4_000_000 + 2_100_000)));
+  assert.deepEqual(g.unused.rows.map(([a]) => a.id), [3]);
+  assert.equal(daysOld('2026-10-13', '2026-11-16'), 34);
+});
+
+test("a card's statement is the latest once its own closing day's statement is in (Nov 16)", async () => {
+  const { statementFreshness: f } = await import('./utilisation.js');
+  const today = '2026-11-16';
+  assert.deepEqual(f('2026-10-13', 13, today), { latest: false, due: '2026-11-13' }, 'closed Nov 13, not uploaded');
+  assert.deepEqual(f('2026-11-13', 13, today), { latest: true, due: null });
+  assert.deepEqual(f('2026-10-17', 17, today), { latest: true, due: null }, 'Nov 17 has not closed yet');
+  assert.deepEqual(f('2026-11-06', 8, today), { latest: true, due: null }, 'a weekend moved the date');
+  assert.deepEqual(f('2026-10-31', 31, today), { latest: true, due: null });
+  assert.deepEqual(f('2026-06-14', 17, today), { latest: false, due: '2026-10-17' });
+  assert.deepEqual(f('2026-10-25', null, today), { latest: true, due: null }, 'no closing day: one cycle');
+  assert.deepEqual(f('2026-09-01', null, today), { latest: false, due: '2026-10-06' });
+});
+
+test("a card is a transfer card only once its statement shows the transfer (Nov 16)", async () => {
+  const { creditGroups } = await import('./utilisation.js');
+  // Closed Oct 13 at $0; the $40,000 arrived Oct 14.
+  const cards = [{ id: 2, name: 'BofA Custom', account_type: 'CREDIT_CARD', credit_line: { credit_limit_cents: 4_000_000, closing_balance_cents: 0, as_of: '2026-10-13' } }];
+  const loans = [{ loan_type: 'balance_transfer', linked_account_id: 2, start_date: '2026-10-14', deadline_date: '2027-11-13', is_active: true }];
+  const october = creditGroups(cards, loans, '2026-10');
+  assert.equal(october.transfers.rows.length, 0);
+  assert.deepEqual(october.unused.rows.map(([a]) => a.id), [2], 'its Oct 13 statement owed nothing');
+  const november = creditGroups([{ ...cards[0], credit_line: { ...cards[0].credit_line, closing_balance_cents: 3_994_142, as_of: '2026-11-13' } }], loans, '2026-11');
+  assert.deepEqual(november.transfers.rows.map(([a]) => a.id), [2]);
 });

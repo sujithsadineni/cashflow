@@ -94,3 +94,22 @@ test('"Ft" is "Fort", so one town has one name in the Where list (D352)', async 
   assert.equal(placeKey(a), placeKey(b));
   assert.equal(a.town, 'Fort Worth');
 });
+
+test('a delivery service is online, and a refund\'s CREDIT isn\'t part of the town (D449)', () => {
+  assert.equal(parsePlace('AplPay IC* COSTCO BY INSTACAR SAN FRANCISCO CA').online, true);
+  assert.equal(parsePlace('IC* COSTCO BY INSTACAR SAN FRANCISCOCAUSA').online, true);
+  const refund = parsePlace('BIG BOX WHSE #0683 LEWISVILLE TX CREDIT');
+  assert.deepEqual([refund.town, refund.state, refund.store], ['Lewisville', 'TX', '683']);
+});
+
+test('the store\'s own town before its street address wins over the owner\'s printed town (D459)', () => {
+  const p = parsePlace('MELLOW MUSHROOM POOLER50 Cinema Lane ST SIMONS ISL31522 GA USA');
+  assert.deepEqual([p.town, p.state], ['Pooler', 'GA']);
+  assert.equal(parsePlace('CHIPOTLE 2389 6 MILL CREEK CIRCLE POOLER 31322 GA USA').town, 'Pooler', 'no town before the street: as printed');
+  assert.equal(parsePlace('TRADER JOES 5185 PEACHTREE PKWY NORCROSS GA').town, 'Norcross', 'a merchant word isn\'t a town');
+});
+
+test('a head office isn\'t where it was spent: no town (D460)', () => {
+  assert.equal(parsePlace('GA STATE PARKS-DNR 2 MARTIN LUTHER KING DR ATLANTA 30314 GA USA'), null);
+  assert.equal(parsePlace('SOME CAFE 2 PEACHTREE ST ATLANTA GA').town, 'Atlanta', 'an ordinary Atlanta line still reads Atlanta');
+});

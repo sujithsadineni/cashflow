@@ -122,7 +122,7 @@ export function DetailDialog({ title, emoji, icon, tint = 'bg-band', hero, side,
                   exit={{ opacity: 0, x: -10 }}
                   transition={{ duration: 0.18 }}
                 >
-                  {visible.length === 1 && <SectionLabel>{current.label}</SectionLabel>}
+                  {visible.length === 1 && current.label && <SectionLabel>{current.label}</SectionLabel>}
                   {current.content}
                 </motion.div>
               )}
@@ -130,7 +130,7 @@ export function DetailDialog({ title, emoji, icon, tint = 'bg-band', hero, side,
           ) : (
             visible.map((s, i) => (
               <div key={s.key} className={i > 0 ? 'mt-5' : ''}>
-                <SectionLabel>{s.label}</SectionLabel>
+                {s.label && <SectionLabel>{s.label}</SectionLabel>}
                 {s.content}
               </div>
             ))
@@ -143,7 +143,7 @@ export function DetailDialog({ title, emoji, icon, tint = 'bg-band', hero, side,
 }
 
 function SectionLabel({ children }) {
-  return <div className="mb-2 text-xs font-medium uppercase tracking-wide text-faint">{children}</div>;
+  return <div className="mb-2 text-xs font-medium text-faint">{children}</div>;
 }
 
 /**

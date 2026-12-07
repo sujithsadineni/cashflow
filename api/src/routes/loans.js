@@ -292,21 +292,48 @@ async function dismissedSuggestions() {
   return Array.isArray(rows[0]?.value) ? rows[0].value : [];
 }
 
+/** The cards carrying a balance transfer no loan tracks (D194), not ones the owner said aren't a loan. */
+async function untrackedTransfers() {
+  const { rows: cards } = await query(
+    `SELECT id, name, issuer FROM account WHERE account_type = 'CREDIT_CARD' AND is_active = true ORDER BY id`
+  );
+  const { rows: loans } = await query('SELECT loan_type, linked_account_id, is_active FROM loan');
+  const { rows: [{ today }] } = await query(`SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`);
+  const facts = await loadCardFacts(cards.map((c) => c.id), today);
+  const dismissed = await dismissedSuggestions();
+  return balanceTransferSuggestions({ cards: cards.map((c) => ({ ...c, ...facts.get(c.id) })), loans, dismissed, today })
+    .map((s) => ({ kind: 'balance_transfer', ...s }));
+}
+
+/**
+ * A balance transfer is tracked as a loan as soon as its statement is in (D479, owner's request):
+ * the loan "Track it" made (D194), now made on approval, audited, and said in the upload's toast.
+ * "Not a loan" still holds: a dismissed promo is never added.
+ * @param accountId only this card's (the statement just approved), or every card's when omitted
+ * @returns the loans added [{ id, name }]
+ */
+export async function trackBalanceTransfers(accountId = null) {
+  const added = [];
+  for (const s of await untrackedTransfers()) {
+    if (accountId != null && s.account_id !== accountId) continue;
+    const { rows: [loan] } = await query(
+      `INSERT INTO loan (name, lender, loan_type, linked_account_id, start_date, current_balance_cents, deadline_date)
+       VALUES ($1, $2, 'balance_transfer', $3, $4, $5, $6) RETURNING id, name`,
+      [`${s.account_name} balance transfer`, s.issuer ?? null, s.account_id, s.draw_date ?? null,
+        Math.max(s.balance_cents ?? s.draw_cents ?? 0, 0), s.end_date ?? null],
+    );
+    await audit({ action: 'loan.auto_added', entityType: 'loan', entityId: loan.id,
+      detail: { from: 'statement', account_id: s.account_id, key: s.key, end_date: s.end_date, apr_bps: s.apr_bps, balance_cents: s.balance_cents } });
+    added.push(loan);
+  }
+  return added;
+}
+
 loansRouter.get('/suggestions', async (req, res, next) => {
   try {
-    const { rows: cards } = await query(
-      `SELECT id, name, issuer FROM account WHERE account_type = 'CREDIT_CARD' AND is_active = true ORDER BY id`
-    );
-    const { rows: loans } = await query('SELECT loan_type, linked_account_id, is_active FROM loan');
+    const transfers = await untrackedTransfers();
     const { rows: [{ today }] } = await query(`SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`);
-    const facts = await loadCardFacts(cards.map((c) => c.id), today);
     const dismissed = await dismissedSuggestions();
-    const transfers = balanceTransferSuggestions({
-      cards: cards.map((c) => ({ ...c, ...facts.get(c.id) })),
-      loans,
-      dismissed,
-      today,
-    }).map((s) => ({ kind: 'balance_transfer', ...s }));
     // Loans paid from the bank every month that nobody entered (D419): a car loan's auto draft.
     const { rows: bank } = await query(
       `SELECT t.account_id, a.name AS account_name, to_char(t.posted_date, 'YYYY-MM-DD') AS posted_date, t.amount_cents,

@@ -9,6 +9,7 @@ import { TXN_TYPE_CHOICES, blankChoice, categoryChoices } from '../../lib/catego
 import { useNotify } from '../../hooks/use-notify';
 import { spenderNote } from '../../lib/transactions/spender';
 import { Loading } from '../ui/Loading';
+import { PlaceField, PersonField } from './RowEditors';
 import { txnName } from '../../lib/transactions/txn-name';
 
 /**
@@ -147,10 +148,10 @@ export function TransactionDetail({ transaction: t, lookup, onChanged, edit }) {
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1.5">
         <dt className="text-muted">On the statement</dt>
         <dd className="break-words font-mono text-xs text-ink">{t.description}</dd>
-        {t.place && (
+        {(t.txn_type === 'purchase' || t.txn_type === 'refund') && (edit?.onPlace || t.place) && (
           <>
-            <dt className="text-muted">Where</dt>
-            <dd className="text-ink">{t.place.title}</dd>
+            <dt className="text-muted">Location</dt>
+            <dd className="text-ink">{edit?.onPlace ? <PlaceField t={t} onPlace={edit.onPlace} className="-mx-1 text-left" /> : t.place.title}</dd>
           </>
         )}
         {/* From the printed line (D352): the day it was bought, when the bank prints it apart from the day it posted; and how it was paid (D359). */}
@@ -173,7 +174,7 @@ export function TransactionDetail({ transaction: t, lookup, onChanged, edit }) {
         </dd>
         <dt className="text-muted">Person</dt>
         <dd className="text-ink">
-          {maskName(t.person_name)}
+          {edit?.onReassign ? <div className="max-w-60"><PersonField t={t} people={edit.people} onReassign={edit.onReassign} /></div> : maskName(t.person_name)}
           {spenderNote(t) && <span className="block text-xs text-muted tnum">{spenderNote(t)}</span>}
         </dd>
         {t.notes && (

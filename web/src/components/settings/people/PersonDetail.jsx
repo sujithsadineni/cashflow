@@ -10,6 +10,8 @@ import { Tilt, CountUp, Rise, GrowBar } from './motion-bits';
 import { AddressHistory } from './AddressHistory';
 import { monthYear, accountWord } from './person-format';
 import { Loading } from '../../ui/Loading';
+import { Car } from '../../map/Car';
+import { SHAPES, COLORS, carColor, carLabel } from '../../../lib/map/cars';
 
 /**
  * One person (D302), as the household's statements describe them: the names
@@ -52,7 +54,7 @@ export function PersonDetail({ person = null, profile, mode, design, still, onEd
   const sessionKey = editing ? `${mode}:${person?.id ?? 'new'}` : null;
   const [s, setS] = useState({ key: null, before: null, form: null, saving: false, error: null });
   if (s.key !== sessionKey) {
-    const base = !editing ? null : { name: person?.name ?? '', nickname: person?.nickname ?? '', avatar: person?.avatar ?? '' };
+    const base = !editing ? null : { name: person?.name ?? '', nickname: person?.nickname ?? '', avatar: person?.avatar ?? '', car_name: person?.car_name ?? '', car_shape: person?.car_shape ?? 'suv', car_color: person?.car_color ?? '' };
     setS({ key: sessionKey, before: base, form: base, saving: false, error: null });
   }
   const form = s.form;
@@ -74,6 +76,9 @@ export function PersonDetail({ person = null, profile, mode, design, still, onEd
       if (!adding && name !== s.before.name.trim()) await api.personRename(target.id, name);
       if (form.nickname.trim() !== (adding ? '' : s.before.nickname.trim())) await api.personNickname(target.id, form.nickname.trim() || null);
       if (form.avatar !== (adding ? '' : s.before.avatar)) await api.personAvatar(target.id, form.avatar || null);
+      const car = { car_name: form.car_name.trim() || null, car_shape: form.car_shape, car_color: form.car_color || null };
+      const carBefore = adding ? { car_name: null, car_shape: 'suv', car_color: null } : { car_name: s.before.car_name.trim() || null, car_shape: s.before.car_shape, car_color: s.before.car_color || null };
+      if (JSON.stringify(car) !== JSON.stringify(carBefore)) await api.personCar(target.id, car);
       onSaved({ ...target, name }, !adding);
     } catch (err) {
       setS((x) => ({ ...x, saving: false, error: err.message }));
@@ -146,13 +151,38 @@ export function PersonDetail({ person = null, profile, mode, design, still, onEd
           </Rise>
         )}
 
+        {editing && (
+          <Rise still={still} index={1}>
+            <GroupBlock header="Car on the Map" footer="The car they drive on the Map, from home to each place they spent.">
+              <GroupRow label="Car" as="label" htmlFor="person-car" className="focus-within:bg-band">
+                <input id="person-car" value={form.car_name} maxLength={40} onChange={(e) => set('car_name')(e.target.value)} placeholder="e.g. Model Y" autoComplete="off" className={FIELD} />
+              </GroupRow>
+              <div className="flex gap-1.5 overflow-x-auto border-t border-rule px-4 py-2.5" role="radiogroup" aria-label="Car shape">
+                {SHAPES.map((sh) => (
+                  <button key={sh.key} type="button" role="radio" aria-checked={form.car_shape === sh.key} onClick={() => set('car_shape')(sh.key)}
+                    className={`flex shrink-0 flex-col items-center gap-1 rounded-xl px-3 py-2 text-[11px] transition-colors ${form.car_shape === sh.key ? 'bg-info/15 text-info ring-2 ring-info' : 'bg-band text-muted hover:text-ink'}`}>
+                    <Car shape={sh.key} color={form.car_color || carColor(person)} size={30} />
+                    {sh.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2 border-t border-rule px-4 py-2.5" role="radiogroup" aria-label="Car colour">
+                {COLORS.map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={form.car_color === c} aria-label={c} onClick={() => set('car_color')(form.car_color === c ? '' : c)}
+                    className={`size-7 rounded-full ring-1 ring-rule transition-transform duration-150 hover:scale-110 ${form.car_color === c ? 'ring-[3px] ring-info ring-offset-2 ring-offset-raised' : ''}`} style={{ background: c }} />
+                ))}
+              </div>
+            </GroupBlock>
+          </Rise>
+        )}
+
         {adding && <p className="px-4 text-[13px] text-muted">Their accounts are added under Accounts; statements then fill this page.</p>}
 
         {/* Read off statements, so not editable: it stays where it is and fades while editing. */}
         {!adding && p && (
           <div inert={editing} className={`space-y-7 transition-opacity duration-200 ${editing ? 'opacity-40' : ''}`}>
             <Rise still={still} index={0}>
-              <GroupBlock header="On Statements" footer="How each statement prints their name. A new statement is matched to its owner by these.">
+              <GroupBlock header="On statements" footer="How each statement prints their name. A new statement is matched to its owner by these.">
                 {p.printed_names.length === 0 && <GroupRow label={<span className="text-faint">No statement has printed a name yet</span>} />}
                 {p.printed_names.map((n) => (
                   <GroupRow key={n.name} label={<span className="font-mono text-[13px] tracking-wide">{maskName(n.name)}</span>}>
@@ -164,6 +194,12 @@ export function PersonDetail({ person = null, profile, mode, design, still, onEd
 
             <Rise still={still} index={1}>
               <AddressHistory address={p.address} still={still} />
+            </Rise>
+
+            <Rise still={still} index={1}>
+              <GroupBlock header="Car on the Map">
+                <GroupRow label={<span className="flex items-center gap-3"><Car shape={person.car_shape ?? 'suv'} color={carColor(person)} size={28} />{carLabel(person)}</span>} />
+              </GroupBlock>
             </Rise>
 
             <Rise still={still} index={2}>

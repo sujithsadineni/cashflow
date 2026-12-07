@@ -4,7 +4,7 @@ import { useApi } from '../../hooks/use-api';
 import { useDesign } from '../../hooks/use-design';
 import { Button } from '../ui/Form';
 import { installmentName } from '../../lib/loans/loan-form';
-import { aprText, longDate, paceOf, statusLine, warningSentences } from '../../lib/loans/balance-transfer';
+import { aprText, longDate, paceOf, statusLine, transferInterestLine, warningSentences } from '../../lib/loans/balance-transfer';
 import { useNotify } from '../../hooks/use-notify';
 
 /**
@@ -41,6 +41,7 @@ export function BalanceTransferPanel({ loan }) {
   const bt = loan.bt;
   const pace = paceOf(bt);
   const warnings = warningSentences(bt);
+  const interest = transferInterestLine(bt); // D480
 
   return (
     <div className="space-y-5">
@@ -52,6 +53,11 @@ export function BalanceTransferPanel({ loan }) {
         <Figure label="Paid on the card since" cents={bt.paid_cents} tone="earn" />
         <Figure label="Owed now" cents={bt.balance_cents} tone="spend" sub={bt.balance_as_of ? `${longDate(bt.balance_as_of)} statement` : 'entered by hand'} />
       </div>
+      {interest && (
+        <p className={`text-sm ${interest.tone === 'earn' ? 'text-earn' : 'text-spend'}`}>
+          Interest on the transfer: {interest.cents ? <><span className="font-mono tnum">{formatMoney(interest.cents)}</span> · </> : ''}{interest.text}
+        </p>
+      )}
 
       {pace && (
         <div className="border-t border-rule pt-4">

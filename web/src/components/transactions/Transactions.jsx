@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { api, TXN_TYPE_LABELS } from '../../api';
+import { api, TXN_TYPE_LABELS, maskName } from '../../api';
 import { useNotify } from '../../hooks/use-notify';
 import { txnName } from '../../lib/transactions/txn-name';
 import { editedToast } from '../../lib/app/toast-words';
@@ -18,13 +18,17 @@ import { useDesign } from '../../hooks/use-design';
 import { GlassTransactions } from './GlassTransactions';
 import { TXN_TYPE_CHOICES, accountChoices, blankChoice, categoryChoices, personChoices } from '../../lib/categories/dropdown-choices';
 import { monthLong } from '../../lib/app/dates';
-import { useApi } from '../../hooks/use-api';
+import { useApi, invalidate } from '../../hooks/use-api';
 import { placeLabel } from '../../lib/transactions/place-groups';
 import { PlacePicker } from './PlacePicker';
 import { ListSkeleton } from '../ui/Loading';
 import { Pager } from '../ui/Pager';
+import { HeadCell, SelectAll, SelectRow } from './TableHead';
+import { DEFAULT_SORT, ariaSort, isDefaultSort, sortLabel } from '../../lib/transactions/table-sort';
+import { BulkBar } from './BulkBar';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+const NO_ROWS = new Set();
 const DEFAULT_PAGE_SIZE = 25;
 
 const monthKey = (iso) => iso.slice(0, 7);
@@ -96,12 +100,23 @@ export function Transactions({ accounts, people, categories }) {
     const timer = setTimeout(() => setQ(filters.q), 250);
     return () => clearTimeout(timer);
   }, [filters.q]);
-  const query = { ...filters, q };
+  // The header's sort (D440): the API orders the whole list, so page 2 follows page 1.
+  const [sort, setSortState] = useState(DEFAULT_SORT);
+  const setSort = (next) => { setSortState(next); setPage(0); };
+  const query = { ...filters, q, ...(isDefaultSort(sort) ? {} : { sort: sort.key, dir: sort.dir }) };
+  const listKey = `transactions:${JSON.stringify(query)}:${page}:${pageSize}`;
   const list = useApi(
-    `transactions:${JSON.stringify(query)}:${page}:${pageSize}`,
+    listKey,
     () => api.transactions.list({ ...query, limit: pageSize, offset: page * pageSize }),
     { tags: ['transactions'] },
   );
+  // Ticked rows (D440): this page's only. A new filter, sort or page lets go of them, so
+  // an edit never lands on rows that aren't on screen.
+  // Kept with the list it was made on: when the list changes, the old ticks no longer count.
+  const [ticks, setTicks] = useState({ key: listKey, ids: new Set() });
+  const selected = ticks.key === listKey ? ticks.ids : NO_ROWS;
+  const setSelected = (ids) => setTicks({ key: listKey, ids });
+  const [bulkBusy, setBulkBusy] = useState(false);
   const data = list.data ?? null;
   const setData = list.setData;
   const load = list.reload;
@@ -124,6 +139,7 @@ export function Transactions({ accounts, people, categories }) {
       const [y, m] = month.split('-').map(Number);
       const lastDay = String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0');
       setFilters({ ...EMPTY_FILTERS, account_id: [String(t.account_id)], from: `${month}-01`, to: `${month}-${lastDay}` });
+      setSortState(DEFAULT_SORT); // its month's rows in date order, so the row is on the first page
       setPage(0);
       setFocus(t.id);
     }).catch(() => { /* gone since the link was made: the plain list is shown */ });
@@ -225,6 +241,70 @@ export function Transactions({ accounts, people, categories }) {
     }
   };
 
+  // Who spent it (D448): anyone in the household. Read again after, so its name and every
+  // "by person" figure are what's saved. Undo puts back exactly what was there (often "the card's owner").
+  const reassign = async (transaction, personId, undoing = false) => {
+    try {
+      await api.transactions.update(transaction.id, { spender_person_id: personId });
+      if (!undoing) {
+        const who = people.find((x) => x.id === personId);
+        const { message, options } = editedToast(txnName(transaction) ?? transaction.description, 'spender_person_id', who ? maskName(who.name) : 'card owner',
+          () => reassign(transaction, transaction.spender_person_id ?? null, true));
+        notify(message, options);
+      }
+      // Every page that reads transactions (this list, Overview, People, the Map) reads again.
+      invalidate('transactions', 'map');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Where it was (D448): kept, and used by the row, the Where filter and the Map.
+  // Location (D448, D474): a town, a store, Online, or back to the statement ({ how: 'clear' }).
+  // The answer covers the store's other purchases too, and Undo puts back what was there.
+  const relocate = async (transaction, place) => {
+    const was = transaction.place;
+    const saved = place.how === 'clear' ? await api.map.clearPlace(transaction.id) : await api.map.setPlace(transaction.id, place);
+    const words = place.how === 'clear' ? 'as the statement says' : place.how === 'none' ? 'Online'
+      : [place.address, `${place.city}, ${place.state}`].filter(Boolean).join(', ');
+    const more = saved?.same_store ? ` · and ${saved.same_store} more at this store` : '';
+    const undo = async () => {
+      if (!was?.edited) await api.map.clearPlace(transaction.id).catch(() => {});
+      else await api.map.setPlace(transaction.id, was.online ? { how: 'none' } : { how: 'town', city: was.town, state: was.state, address: was.address ?? null });
+      invalidate('transactions', 'map');
+    };
+    const { message, options } = editedToast(txnName(transaction) ?? transaction.description, 'place', `${words}${more}`, undo);
+    notify(message, options);
+    invalidate('transactions', 'map');
+  };
+
+  /**
+   * One edit for every ticked row (D440): each saved as its own audited edit, at once.
+   * Undo puts each row back to its own old value. A row that fails to save is
+   * said, and the list is read again so what's shown is what's saved.
+   */
+  const bulkEdit = async (field, value, label, rowsToEdit = null, undoing = false) => {
+    if (bulkBusy) return;
+    const targets = rowsToEdit ?? (data?.rows ?? []).filter((r) => selected.has(r.id));
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    const before = targets.map((r) => ({ id: r.id, value: r[field] ?? null }));
+    const results = await Promise.allSettled(targets.map((r) => api.transactions.update(r.id, { [field]: undoing ? r.value : value })));
+    setBulkBusy(false);
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    load();
+    if (failed) { setError(`${failed} of ${targets.length} rows couldn't be saved. The list shows what was saved.`); return; }
+    setError(null);
+    if (undoing) { notify(`Put back ${targets.length} ${targets.length === 1 ? 'row' : 'rows'}`, { name: 'txn.category', duration: 4000 }); return; }
+    notify(`${targets.length} ${targets.length === 1 ? 'row' : 'rows'} → ${label}`, {
+      name: field === 'txn_type' ? 'txn.type' : 'txn.category',
+      duration: 6000,
+      action: { label: 'Undo', onClick: () => bulkEdit(field, null, null, before, true) },
+    });
+  };
+  const setBulkCategory = (id) => bulkEdit('category_id', id, id == null ? 'no category' : categories.find((c) => c.id === id)?.name ?? 'category');
+  const setBulkType = (type) => bulkEdit('txn_type', type, TXN_TYPE_LABELS[type] ?? type);
+
   const withAll = (options, label = 'All') => [blankChoice(label), ...options];
   const accountOptions = withAll(accountChoices(accounts));
   const personOptions = withAll(personChoices(people, { short: true }), 'Everyone');
@@ -234,6 +314,23 @@ export function Transactions({ accounts, people, categories }) {
   const typeOptions = withAll(TXN_TYPE_CHOICES);
   // Every place the purchases happened (D352); the picker shows them by state (D370).
   const places = placesReq.data ?? [];
+
+  // The header's filters are the pickers' own (D440): one state, so they always agree.
+  const HEAD_FILTERS = {
+    category: { field: 'category_id', options: categoryOptions, columns: 3, recentKey: 'category' },
+    type: { field: 'txn_type', options: typeOptions },
+    account: { field: 'account_id', options: accountOptions, recentKey: 'account' },
+    person: { field: 'person_id', options: personOptions },
+  };
+  const headFor = (key, label, align = 'left') => {
+    const f = HEAD_FILTERS[key];
+    return (
+      <HeadCell label={label} sortKey={key} sort={sort} onSort={setSort} align={align}
+        filter={f ? { value: filters[f.field], onChange: setValue(f.field), options: f.options, columns: f.columns, recentKey: f.recentKey } : null} />
+    );
+  };
+  const rows = data?.rows ?? [];
+  const pickedRows = rows.filter((r) => selected.has(r.id));
 
   // One removable pill per filter that's set, for the line under the pickers.
   const labelOf = (options, value) => options.find((o) => o.value === value)?.label ?? value;
@@ -249,7 +346,10 @@ export function Transactions({ accounts, people, categories }) {
     ...pills('category_id', 'category', categoryOptions),
     ...pills('txn_type', 'type', typeOptions),
     ...pills('place', 'place', filters.place.map((v) => ({ value: v, label: placeLabel(places, v) }))),
+    // Sorted by a header (D440): said here, and × goes back to newest first.
+    !isDefaultSort(sort) && { key: 'sort', label: `Sorted · ${sortLabel(sort)}`, clear: () => setSort(DEFAULT_SORT) },
   ].filter(Boolean);
+  const clearAll = () => { setFilters(EMPTY_FILTERS); setSortState(DEFAULT_SORT); setPage(0); };
 
   const total = data?.total ?? 0;
   const firstRow = total === 0 ? 0 : page * pageSize + 1;
@@ -268,7 +368,7 @@ export function Transactions({ accounts, people, categories }) {
     onRecategorize: recategorize,
     onRetype: retype,
     onOpenMerchant: setHistoryMerchant,
-  });
+  }).map((c) => ({ ...c, header: headFor(c.key, c.header, c.key === 'amount' ? 'right' : 'left'), headerProps: { 'aria-sort': ariaSort(sort, c.key) } }));
 
   // The filter fields (D230), the same in every design: search and dates on
   // the first line (75/25), the four pickers evenly on the second.
@@ -331,8 +431,12 @@ export function Transactions({ accounts, people, categories }) {
           initialOpen={focus ? [focus] : undefined}
           data={data}
           error={error ?? list.error}
-          clearAll={() => { setFilters(EMPTY_FILTERS); setPage(0); }}
+          clearAll={clearAll}
           activeFilters={activeFilters}
+          sort={sort}
+          headFor={headFor}
+          selected={selected}
+          setSelected={setSelected}
           filterFields={filterFields}
           page={page}
           setPage={setPage}
@@ -340,9 +444,10 @@ export function Transactions({ accounts, people, categories }) {
           setPageSize={(n) => { setPageSize(n); setPage(0); }}
           categories={categories}
           lookup={{ categories, accounts, people }}
-          handlers={{ onRename: rename, onRetype: retype, onRecategorize: recategorize, onOpenMerchant: setHistoryMerchant, onChanged: load }}
+          handlers={{ onRename: rename, onRetype: retype, onRecategorize: recategorize, onReassign: reassign, onPlace: relocate, onOpenMerchant: setHistoryMerchant, onChanged: load }}
         />
         {historyMerchant && <MerchantHistory merchant={historyMerchant} onClose={() => setHistoryMerchant(null)} />}
+        <BulkBar rows={pickedRows} categories={categories} busy={bulkBusy} onSetCategory={setBulkCategory} onSetType={setBulkType} onClear={() => setSelected(new Set())} />
       </>
     );
   }
@@ -351,7 +456,7 @@ export function Transactions({ accounts, people, categories }) {
     <div>
       <header className="mb-6">
         <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="🧾" tint="bg-vivid-teal/15">Transactions</PageTitle>
-        <p className="mt-1 text-sm text-muted">The permanent record — every approved row.</p>
+        <p className="mt-1 text-sm text-muted">The permanent record — every approved row</p>
       </header>
 
       {filterFields}
@@ -368,8 +473,8 @@ export function Transactions({ accounts, people, categories }) {
           </span>
         ))}
         {activeFilters.length > 0 && (
-          <button type="button" onClick={() => { setFilters(EMPTY_FILTERS); setPage(0); }} className="text-earn underline-offset-4 hover:underline">
-            Clear filters
+          <button type="button" onClick={clearAll} className="text-earn underline-offset-4 hover:underline">
+            Clear all
           </button>
         )}
       </div>
@@ -386,10 +491,16 @@ export function Transactions({ accounts, people, categories }) {
           stickyHeader
           rows={data.rows}
           rowKey={(t) => t.id}
-          groupOf={(t) => monthKey(t.posted_date)}
+          // Months head the list only in date order (D440): sorted by amount, a month would split into runs.
+          groupOf={sort.key === 'date' ? (t) => monthKey(t.posted_date) : undefined}
+          select={{
+            head: <SelectAll rows={rows} selected={selected} onChange={setSelected} />,
+            cell: (t) => <SelectRow id={t.id} selected={selected} onChange={setSelected} label={txnName(t) ?? t.description} />,
+            isSelected: (t) => selected.has(t.id),
+          }}
           groupLabel={monthLabel}
           attention={needsAttention}
-          renderDetail={(t) => <TransactionDetail transaction={t} lookup={{ categories, accounts, people }} onChanged={load} edit={{ categories, onRetype: retype, onRecategorize: recategorize }} />}
+          renderDetail={(t) => <TransactionDetail transaction={t} lookup={{ categories, accounts, people }} onChanged={load} edit={{ categories, people, onRetype: retype, onRecategorize: recategorize, onReassign: reassign, onPlace: relocate }} />}
           columns={columns}
         />
       )}
@@ -433,6 +544,7 @@ export function Transactions({ accounts, people, categories }) {
       {historyMerchant && (
         <MerchantHistory merchant={historyMerchant} onClose={() => setHistoryMerchant(null)} />
       )}
+      <BulkBar rows={pickedRows} categories={categories} busy={bulkBusy} onSetCategory={setBulkCategory} onSetType={setBulkType} onClear={() => setSelected(new Set())} />
 
     </div>
   );

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needsYou, comingUp, clearedByMonth, clearedTitle, isAnswered, tiles, termsItems, noticeItems } from './alert-feed.js';
+import { needsYou, comingUp, clearedByMonth, clearedTitle, isAnswered, tiles, termsItems, noticeItems, upcomingStatements, inboxGroups } from './alert-feed.js';
 
 const live = {
   card_payments_due: [{ account_id: 9, account_name: 'Blue Cash', mask: '5105', status: 'due_soon', due_date: '2026-10-19', days_left: 1, remaining_cents: 25136 }],
@@ -120,4 +120,102 @@ test('every unpaid bill from its statement on, a card near its limit, and a spen
   assert.match(items.find((i) => i.kind === 'pay_upcoming').subtitle, /^Due Nov 17 · in 22 days · min \$50\.00$/);
   assert.equal(tiles(items).pay.count, 2, 'a bill weeks out still counts toward what to pay');
   assert.equal(clearedTitle({ type: 'CARD_HIGH_USE', title: 'Visa ···5109 at 99% of its limit' }), 'Back under 30% · Visa ···5109');
+});
+
+test('statements waiting to approve count as statements, and only payments a statement can verify count (D426)', () => {
+  const empty = { overdue_statements: [], missed_recurring: [], new_recurring: [], payments_unknown: [], card_payments_due: [] };
+  const items = needsYou({
+    ...empty,
+    pending_review: [{ batch_id: 1, account_name: 'Apple Card', pending_count: 6 }, { batch_id: 2, account_name: 'Apple Card', pending_count: 11 }],
+    payments_unknown: [{ id: 1, reason: 'statement_missing' }, { id: 2, reason: 'no_match' }, { id: 3, reason: 'no_match' }],
+  }, '2026-11-05');
+  const review = items.find((i) => i.key === 'review');
+  assert.equal(review.title, '2 statements to approve');
+  assert.equal(review.subtitle, '17 rows not saved yet · Apple Card');
+  assert.equal(review.action.to, '/review?tab=statements');
+  const pay = items.find((i) => i.key === 'payments');
+  assert.equal(pay.title, '1 card payment to match');
+  assert.equal(pay.subtitle, 'Waiting for a bank statement · 2 more from accounts not in the app');
+  assert.deepEqual(tiles(items).review, { count: 3 });
+  const one = needsYou({ ...empty, pending_review: [{ batch_id: 561, account_name: 'Blue Cash Everyday', pending_count: 4 }] }, '2026-11-05');
+  assert.equal(one.find((i) => i.key === 'review').action.to, '/import?open=561', 'one statement opens it');
+});
+
+test('a statement ready to upload counts down to late; a late one stays red (D442)', () => {
+  const s = { account_id: 20, account_name: 'Cash Magnet Card', mask: '5209', closed_on: '2026-11-08', period_start: '2026-10-08', expected_by: '2026-11-18' };
+  const [ready] = needsYou({ overdue_statements: [{ ...s, status: 'ready', days_overdue: 0 }] }, '2026-11-12');
+  assert.equal(ready.title, "Upload Cash Magnet Card ··5209's statement");
+  assert.equal(ready.subtitle, 'Oct 8 – Nov 8 · ready to upload · closed 4 days ago');
+  assert.equal(ready.days, 6, 'six days until it is late');
+  assert.equal(ready.urgent, false);
+  const [late] = needsYou({ overdue_statements: [{ ...s, status: 'late', days_overdue: 16 }] }, '2026-12-04');
+  assert.equal(late.subtitle, 'Oct 8 – Nov 8 · closed 26 days ago');
+  assert.equal(late.days, -26);
+  assert.equal(late.urgent, true);
+});
+
+test('statements closing soon, in words, soonest first as the API sends them (D442)', () => {
+  const up = upcomingStatements({ upcoming_statements: [
+    { account_id: 10, account_name: 'Visa Signature', mask: '5203', closed_on: '2026-11-13', ready_on: '2026-11-15' },
+    { account_id: 7, account_name: 'Chase Total Checking', mask: '5212', closed_on: '2026-11-22', ready_on: '2026-11-24' },
+    { account_id: 3, account_name: 'Posting', mask: null, closed_on: '2026-11-11', ready_on: '2026-11-13' },
+  ] }, '2026-11-12');
+  assert.deepEqual(up.map((u) => [u.title, u.subtitle, u.label]), [
+    ['Visa Signature ··5203', 'Closes tomorrow · ready to upload about Nov 15', 'in 1 day'],
+    ['Chase Total Checking ··5212', 'Closes Nov 22 · ready to upload about Nov 24', 'in 10 days'],
+    ['Posting', 'Closed Nov 11 · ready to upload about Nov 13', 'posting'],
+  ]);
+  assert.deepEqual(upcomingStatements(null, '2026-11-12'), []);
+});
+
+test('the inbox (D443): one card\'s limit and spending alerts become one, and five groups in order', () => {
+  const live = {
+    card_payments_due: [
+      { account_id: 1, account_name: 'Gold', mask: '5211', status: 'due_soon', due_date: '2026-11-17', days_left: 5, remaining_cents: 494836, minimum_remaining_cents: 5000 },
+      { account_id: 2, account_name: 'Apple', mask: null, status: 'due', due_date: '2026-11-30', days_left: 18, remaining_cents: 87275, minimum_remaining_cents: 2500 },
+    ],
+    overdue_statements: [{ account_id: 3, account_name: 'Visa', mask: '5203', status: 'ready', closed_on: '2026-11-13', period_start: '2026-10-14', expected_by: '2026-11-23', days_overdue: 0 }],
+    missed_recurring: [{ id: 9, name: 'Disney+', expected_date: '2026-10-25', expected_amount_cents: -539 }],
+    payments_unknown: [{ reason: 'statement_missing' }],
+    card_high_use: [{ account_id: 1, account_name: 'Gold', mask: '5211', pct: 49, used_cents: 494836, limit_cents: 1000000, period_end: '2026-10-25' }, { account_id: 3, account_name: 'Visa', mask: '5203', pct: 99, used_cents: 2960898, limit_cents: 3000000, period_end: '2026-10-13' }],
+    card_spend_jumps: [{ account_id: 1, account_name: 'Gold', mask: '5211', ratio: 4.7, spend_cents: 506414, usual_cents: 108272, period_end: '2026-10-25' }],
+  };
+  const groups = inboxGroups(needsYou(live, '2026-11-15'));
+  assert.deepEqual(groups.map((g) => [g.key, g.items.map((i) => i.key)]), [
+    ['now', ['bill:9', 'stmt:3', 'use:3']],
+    ['week', ['pay:1']],
+    ['later', ['pay:2']],
+    ['todo', ['payments']],
+    ['look', ['health:1']],
+  ]);
+  const health = groups.at(-1).items[0];
+  assert.equal(health.title, 'Gold ··5211: 49% of limit · spending 4.7× usual');
+  assert.deepEqual(health.parts.map((p) => p.key), ['use:1', 'spend:1'], 'answering it answers both');
+  assert.equal(health.facts.pct, 49);
+  assert.equal(health.facts.usual_cents, 108272);
+  assert.deepEqual(groups[1].items[0].facts, { due_date: '2026-11-17', minimum_cents: 5000 });
+  assert.deepEqual(inboxGroups([]), []);
+});
+
+test('upcoming statements are the inbox\'s own group, soonest first, counting days to ready (D444)', () => {
+  const live = { upcoming_statements: [
+    { account_id: 7, account_name: 'Chase', mask: '5212', closed_on: '2026-11-22', ready_on: '2026-11-24' },
+    { account_id: 10, account_name: 'Visa', mask: '5203', closed_on: '2026-11-13', ready_on: '2026-11-15' },
+  ] };
+  const groups = inboxGroups([], upcomingStatements(live, '2026-11-12'), '2026-11-12');
+  assert.deepEqual(groups.map((g) => g.label), ['Upcoming uploads']);
+  const [visa, chase] = groups[0].items;
+  assert.equal(visa.title, 'Visa ··5203 statement');
+  assert.equal(visa.days, 3, 'ready in three days');
+  assert.equal(visa.tile, 'upload');
+  assert.deepEqual(visa.facts, { closes_on: '2026-11-13', ready_on: '2026-11-15' });
+  assert.equal(chase.days, 12);
+});
+
+test('an alert stays until dealt with: a likely-quiet statement and a stopped bill are still shown (D497)', () => {
+  const [stmt] = needsYou({ overdue_statements: [{ account_id: 13, account_name: 'Zolve', mask: '5205', status: 'ready', expected_by: '2026-11-27', closed_on: '2026-11-17', period_start: '2026-10-18', days_overdue: 0, likely_quiet: true }] }, '2026-11-24');
+  assert.match(stmt.subtitle, /maybe no statement/);
+  assert.equal(stmt.facts.likely_quiet, true);
+  const [bill] = needsYou({ missed_recurring: [{ id: 4, name: 'Gym', expected_date: '2026-09-01', stopped: true }] }, '2026-11-24');
+  assert.match(bill.title, /may have stopped/);
 });

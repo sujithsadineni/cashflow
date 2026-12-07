@@ -3,9 +3,9 @@ import { motion } from 'motion/react';
 import { useDesign } from '../../hooks/use-design';
 
 /* ------------------------------------------------------------------
-   Summary cards — an icon badge plus a top accent bar (style "B" from
-   the owner's own comparison of four options), same treatment on all
-   four cards now. A `to` navigates on click (used by Loans, which has
+   Summary cards — an icon badge and the number in its tone. The top
+   accent bar (style "B") was removed in the unslop pass at the owner's
+   request: on all ten cards at once it highlighted nothing. A `to` navigates on click (used by Loans, which has
    no drill-down page yet — clicking it goes to where loans are
    actually managed).
    ------------------------------------------------------------------ */
@@ -20,9 +20,11 @@ import { useDesign } from '../../hooks/use-design';
 // prop dynamic while every actual class stays a static, scannable
 // string.
 const TONE = {
-  earn: { text: 'text-earn', bg: 'bg-earn' },
-  spend: { text: 'text-spend', bg: 'bg-spend' },
-  ink: { text: 'text-ink', bg: 'bg-rule-str' },
+  earn: { text: 'text-earn' },
+  spend: { text: 'text-spend' },
+  ink: { text: 'text-ink' },
+  // Nothing this period (unslop pass): the dash and its icon step back.
+  faint: { text: 'text-faint' },
 };
 
 // Compact cards (the secondary row) are a different SHAPE, not just
@@ -33,14 +35,13 @@ const TONE = {
 // side by side uses that space instead of leaving it empty, and lets
 // the whole card sit shorter — asked for directly from a screenshot
 // showing exactly that empty space.
-function CompactSummaryCard({ label, value, text, bg, caption, icon, animated }) {
+function CompactSummaryCard({ label, value, text, caption, icon, animated }) {
   return (
     <div
       className={`@container relative flex h-full flex-col justify-center overflow-hidden rounded-xl border border-rule bg-raised p-3 transition-all ${
         animated ? 'group-hover:-translate-y-0.5 group-hover:border-rule-str group-hover:shadow-md' : ''
       }`}
     >
-      {icon && <div className={`accent-bar absolute inset-x-0 top-0 h-[3px] ${bg}`} />}
       {icon && animated && <div className={`card-sweep ${text}`} />}
       {/* Too narrow for label and number side by side (six across at 1440px), the number drops under the label. */}
       <div className="relative flex flex-col gap-1 @[12rem]:flex-row @[12rem]:items-start @[12rem]:justify-between @[12rem]:gap-3">
@@ -135,18 +136,17 @@ const cardHover = { initial: 'rest', animate: 'rest', whileHover: 'hover', while
 
 export function SummaryCard({ label, value, tone = 'ink', caption, to, onClick, icon, animated = false, compact = false, accent }) {
   const { design } = useDesign();
-  const { text, bg } = TONE[tone];
+  const { text } = TONE[tone];
   const body = design === 'vivid' ? (
     <VividSummaryCard label={label} value={value} tone={tone} caption={caption} icon={icon} accent={accent} compact={compact} />
   ) : compact ? (
-    <CompactSummaryCard label={label} value={value} text={text} bg={bg} caption={caption} icon={icon} animated={animated} />
+    <CompactSummaryCard label={label} value={value} text={text} caption={caption} icon={icon} animated={animated} />
   ) : (
     <div
       className={`relative h-full overflow-hidden rounded-2xl border border-rule bg-raised px-5 py-4 transition-all ${
         animated ? 'group-hover:-translate-y-0.5 group-hover:border-rule-str group-hover:shadow-md' : ''
       }`}
     >
-      {icon && <div className={`accent-bar absolute inset-x-0 top-0 h-[3px] ${bg}`} />}
       {icon && animated && <div className={`card-sweep ${text}`} />}
       <div className="relative">
         <div className="flex items-center gap-2 text-sm text-muted">

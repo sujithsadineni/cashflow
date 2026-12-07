@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { api, formatMoney } from '../../api';
 import { useApi } from '../../hooks/use-api';
 import { TxnName } from '../transactions/TxnName';
-import { monthGrid, billMarks } from '../../lib/recurring/calendar';
+import { monthGrid, billMarks, heatMax, otherRows } from '../../lib/recurring/calendar';
 import { monthLong } from '../../lib/app/dates';
 import { MerchantAvatar } from '../ui/MerchantAvatar';
 import { RecurringIcon } from './RecurringIcon';
@@ -16,7 +16,7 @@ import { Loading } from '../ui/Loading';
  * them, overlapping, the most urgent in front), what was spent — tinted grey by
  * how much was spent, so red only ever means "needs you". The day's edge is its
  * most urgent bill: charged has none (a small tick on the logo), to come a
- * dashed blue edge, missed a faded red one, and not charged yet a red edge with
+ * dashed blue edge, missed a faded red one with a "!" (D445), and not charged yet a red edge with
  * a slow soft glow, the only thing that moves. Days lift a little on hover; the
  * selection glides, months slide. Reduce Motion, Classic, or a bill picked
  * below keep it still.
@@ -27,19 +27,20 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const EDGE = {
   paid: '',
   upcoming: 'outline-[1.5px] outline-dashed -outline-offset-2 outline-info/70',
-  waiting: 'ring-[1.5px] ring-inset ring-spend',
+  // Not charged yet is a heads-up, not a loss (D487): warn amber; only Missed is red.
+  waiting: 'ring-[1.5px] ring-inset ring-warn',
   missed: 'ring-[1.5px] ring-inset ring-spend/40',
 };
-const DOT = { paid: 'bg-info', upcoming: 'bg-info/50', waiting: 'bg-spend', missed: 'bg-spend/50' };
+const DOT = { paid: 'bg-info', upcoming: 'bg-info/50', waiting: 'bg-warn', missed: 'bg-spend/50' };
 const STATE_WORD = { paid: 'Charged', upcoming: 'Due', waiting: 'Not charged yet', missed: 'Missed' };
 const URGENCY = { waiting: 0, missed: 1, upcoming: 2, paid: 3 };
 const byUrgency = (a, b) => URGENCY[a.state] - URGENCY[b.state];
 /** The glow's slow breath, for the one state that needs you. */
 export const GLOW_S = 3;
 
-/** How much a day spent: four steps of grey against the month's biggest day (red is kept for "needs you"). */
+/** How much a day spent: four steps of grey against a typical busy day (D445; red is kept for "needs you"). */
 const heat = (cents, max) => (!cents || !max ? 0 : Math.min(4, Math.ceil((cents / max) * 4)));
-const HEAT = ['', 'bg-ink/[0.03]', 'bg-ink/[0.06]', 'bg-ink/[0.09]', 'bg-ink/[0.13]'];
+const HEAT = ['', 'bg-ink/[0.04]', 'bg-ink/[0.08]', 'bg-ink/[0.13]', 'bg-ink/[0.19]'];
 
 /** One bill's logo in the same rounded tile as every other, so the grid reads even; charged gets a tick, missed goes grey. */
 function LogoTile({ mark, className = '' }) {
@@ -48,6 +49,9 @@ function LogoTile({ mark, className = '' }) {
       <span className={`flex size-[26px] items-center justify-center overflow-hidden rounded-md ${mark.state === 'missed' ? 'opacity-50 grayscale' : ''}`}>
         <RecurringIcon name={mark.merchant} glyph={mark.glyph} size={26} />
       </span>
+      {mark.state === 'missed' && (
+        <span className="absolute -bottom-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-spend text-[9px] font-bold leading-none text-white ring-2 ring-raised" aria-hidden="true">!</span>
+      )}
       {mark.state === 'paid' && (
         <span className="absolute -bottom-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-info ring-2 ring-raised" aria-hidden="true">
           <svg width="7" height="7" viewBox="0 0 8 8"><path d="M1.5 4.2 3.2 5.8 6.5 2.3" fill="none" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -57,13 +61,10 @@ function LogoTile({ mark, className = '' }) {
   );
 }
 
-/** Not charged yet: a red edge that never goes, and over it a soft glow that slowly breathes. */
+/** Not charged yet: a quiet amber wash under its edge (D487; was a red glow that breathed). */
 function Glow({ calm }) {
   if (calm) return null;
-  return (
-    <motion.span className="pointer-events-none absolute inset-0 rounded-xl bg-spend/[0.08] shadow-[0_0_14px_0_var(--color-spend)]" aria-hidden="true"
-      initial={{ opacity: 0.2 }} animate={{ opacity: [0.2, 0.7, 0.2] }} transition={{ duration: GLOW_S, repeat: Infinity, ease: 'easeInOut' }} />
-  );
+  return <span className="pointer-events-none absolute inset-0 rounded-xl bg-warn/[0.08]" aria-hidden="true" />;
 }
 
 /**
@@ -116,6 +117,8 @@ function DayPanel({ date, today, marks, still }) {
   const req = useApi(`day:${date}`, () => api.transactions.list({ from: date, to: date, limit: 200 }), { tags: ['transactions'] });
   const rows = req.data?.rows ?? [];
   const spent = rows.filter((t) => t.amount_cents < 0 && !['payment', 'transfer', 'savings'].includes(t.txn_type)).reduce((n, t) => n - t.amount_cents, 0);
+  // A charged bill shows once, in the list of charges above (D445).
+  const others = otherRows(rows, marks);
   const label = new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -123,7 +126,7 @@ function DayPanel({ date, today, marks, still }) {
         transition={{ type: 'spring', bounce: 0, duration: 0.3 }} className="flex h-full flex-col">
         <p className="text-[13px] text-muted">{date === today ? 'Today' : label.split(',')[0]}</p>
         <p className="text-[17px] font-semibold text-ink">{label.split(', ').slice(1).join(', ')}</p>
-        <p className="mt-2 text-[24px] font-semibold tracking-[-0.02em] text-ink tnum">{formatMoney(spent)}</p>
+        <p className="mt-2 font-mono text-[24px] font-semibold text-ink tnum">{formatMoney(spent)}</p>
         <p className="text-[12px] text-muted">spent{rows.length ? ` · ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}` : ''}</p>
 
         {marks.length > 0 && (
@@ -142,9 +145,10 @@ function DayPanel({ date, today, marks, still }) {
         )}
 
         <ul className="mt-4 flex-1 space-y-2 overflow-y-auto border-t border-rule pt-3 lg:max-h-[19rem]">
+          {marks.length > 0 && others.length > 0 && <li className="text-[11px] font-medium text-muted">Other transactions</li>}
           {req.loading && rows.length === 0 && <li><Loading /></li>}
           {!req.loading && rows.length === 0 && <li className="text-[13px] text-muted">Nothing on this day.</li>}
-          {rows.map((t) => (
+          {others.map((t) => (
             <li key={t.id} className="flex items-center gap-2 text-[13px]">
               <MerchantAvatar merchant={t.merchant} description={t.description} txnType={t.txn_type} amountCents={t.amount_cents} size={22} />
               <span className="min-w-0 flex-1 truncate text-ink"><TxnName t={t} fallback={t.description} /></span>
@@ -157,12 +161,11 @@ function DayPanel({ date, today, marks, still }) {
   );
 }
 
-export function RecurringCalendar({ month, onMonth, bills, today, still, focus = null }) {
-  const [day, setDay] = useState(today);
+export function RecurringCalendar({ month, onMonth, bills, today, still, focus = null, day, onDay: setDay }) {
   const [direction, setDirection] = useState(0);
   const daily = useApi(`daily:${month}`, () => api.transactions.daily(month), { tags: ['transactions'] });
   const spentBy = new Map((daily.data ?? []).map((d) => [d.date, d.spent_cents]));
-  const max = Math.max(0, ...spentBy.values());
+  const max = heatMax([...spentBy.values()]);
   const monthSpent = [...spentBy.values()].reduce((n, c) => n + c, 0);
   const marks = billMarks(bills, today);
   const waiting = [...marks.values()].flat().filter((m) => m.state === 'waiting').length;
@@ -178,7 +181,7 @@ export function RecurringCalendar({ month, onMonth, bills, today, still, focus =
   };
 
   return (
-    <section className="grid gap-4 rounded-[20px] border border-rule bg-raised p-4 lg:grid-cols-[4fr_1fr] lg:gap-6 lg:p-5">
+    <section id="recurring-calendar" className="scroll-mt-4 grid gap-4 rounded-[20px] border border-rule bg-raised p-4 lg:grid-cols-[4fr_1fr] lg:gap-6 lg:p-5">
       <div className="min-w-0">
         <div className="mb-3 flex items-center gap-2">
           <h3 className="text-[17px] font-semibold text-ink">{monthLong(month)}</h3>
@@ -186,7 +189,7 @@ export function RecurringCalendar({ month, onMonth, bills, today, still, focus =
             <button type="button" onClick={() => { onMonth(today.slice(0, 7)); setDay(today); }} className="rounded-full px-3 py-1 text-[13px] font-medium text-info hover:bg-info/10">Today</button>
           )}
           <span className="ml-auto hidden text-[13px] text-muted tnum sm:block">
-            {formatMoney(monthSpent)} spent{waiting > 0 && <> · <span className="text-spend">{waiting} waiting on a charge</span></>}
+            All spending · {formatMoney(monthSpent)}{waiting > 0 && <> · <span className="text-warn">{waiting} waiting on a charge</span></>}
           </span>
         </div>
         <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[11px] text-muted">{WEEKDAYS.map((w) => <span key={w}>{w}</span>)}</div>
@@ -204,9 +207,9 @@ export function RecurringCalendar({ month, onMonth, bills, today, still, focus =
           {/* The same edges the days take (D366). */}
           <span className="flex items-center gap-1.5"><span className="relative flex size-3.5 items-center justify-center rounded bg-raised ring-1 ring-rule"><span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-info" /></span>Charged</span>
           <span className="flex items-center gap-1.5"><span className={`h-3 w-5 rounded ${EDGE.upcoming}`} />To come</span>
-          <span className="flex items-center gap-1.5"><span className={`h-3 w-5 rounded bg-spend/[0.08] ${EDGE.waiting}`} />Not charged yet</span>
-          <span className="flex items-center gap-1.5"><span className={`h-3 w-5 rounded ${EDGE.missed}`} />Missed</span>
-          <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-ink/[0.09]" />More spent</span>
+          <span className="flex items-center gap-1.5"><span className={`h-3 w-5 rounded bg-warn/[0.08] ${EDGE.waiting}`} />Not charged yet</span>
+          <span className="flex items-center gap-1.5"><span className={`relative h-3 w-5 rounded ${EDGE.missed}`}><span className="absolute -right-1 -bottom-1 flex size-2.5 items-center justify-center rounded-full bg-spend text-[7px] font-bold text-white">!</span></span>Missed</span>
+          <span className="flex items-center gap-1.5"><span className="flex h-3 overflow-hidden rounded ring-1 ring-rule">{HEAT.slice(1).map((h) => <span key={h} className={`h-3 w-2 ${h}`} />)}</span>More spent</span>
         </p>
       </div>
       <aside className="min-w-0 border-t border-rule pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">

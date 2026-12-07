@@ -7,14 +7,14 @@
 import { Router } from 'express';
 import { query } from '../core/db.js';
 import { audit } from '../core/audit.js';
-import { validate, categoryCreateSchema, categoryIconSchema, personUpdateSchema, personAvatarSchema, personNicknameSchema } from '../core/validate.js';
+import { validate, categoryCreateSchema, categoryIconSchema, personUpdateSchema, personAvatarSchema, personNicknameSchema, personCarSchema } from '../core/validate.js';
 import { changesBetween } from '../core/changes.js';
 
 export const referenceRouter = Router();
 
 referenceRouter.get('/people', async (req, res, next) => {
   try {
-    const { rows } = await query('SELECT id, name, nickname, avatar FROM person ORDER BY id');
+    const { rows } = await query('SELECT id, name, nickname, avatar, car_name, car_shape, car_color FROM person ORDER BY id');
     res.json(rows);
   } catch (err) {
     next(err);
@@ -102,6 +102,24 @@ referenceRouter.patch('/people/:id/avatar', validate(personAvatarSchema), async 
 });
 
 /** Set (or clear) a person's nickname — Settings → People (D237). */
+/** A person's car on the Map (D446). */
+referenceRouter.patch('/people/:id/car', validate(personCarSchema), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const fields = ['car_name', 'car_shape', 'car_color'];
+    const { rows: before } = await query('SELECT car_name, car_shape, car_color FROM person WHERE id = $1', [id]);
+    if (before.length === 0) return res.status(404).json({ error: 'Person not found' });
+    const { rows } = await query(
+      'UPDATE person SET car_name = $1, car_shape = $2, car_color = $3 WHERE id = $4 RETURNING id, name, nickname, avatar, car_name, car_shape, car_color',
+      [req.body.car_name, req.body.car_shape, req.body.car_color, id],
+    );
+    await audit({ action: 'person.car_set', entityType: 'person', entityId: id, detail: { changes: changesBetween(before[0], rows[0], fields) } });
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
 referenceRouter.patch('/people/:id/nickname', validate(personNicknameSchema), async (req, res, next) => {
   try {
     const id = Number(req.params.id);

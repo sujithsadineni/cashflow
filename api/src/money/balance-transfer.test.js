@@ -214,3 +214,12 @@ test('in the minimum phase, paying the minimum is on track (D309)', () => {
   assert.equal(planned.needed_monthly_cents, 29600);
   assert.equal(planned.plan.bulk_months, 4);
 });
+
+test('interest on the transfer itself, start to promo end; purchase interest and $0 lines are not it (D480)', () => {
+  const interest = (id, date, cents, on) => ({ id, posted_date: date, description: `INTEREST CHARGED ON ${on}`, amount_cents: cents, txn_type: 'interest' });
+  const none = balanceTransferStatus({ ...base, rows: [...base.rows, interest(10, '2026-10-05', -250, 'PURCHASES'), interest(11, '2026-10-05', 0, 'BALANCE TRANSFERS')] });
+  assert.deepEqual(none.transfer_interest, { cents: 0, from: '2026-09-10', through: '2026-10-08', charges: [] });
+  const some = balanceTransferStatus({ ...base, rows: [...base.rows, interest(12, '2026-10-05', -1999, 'DIR DEP&CHK CASHADV'), interest(13, '2027-05-05', -500, 'BALANCE TRANSFERS')] });
+  assert.equal(some.transfer_interest.cents, 1999, 'only up to the promo end (2027-04-05)');
+  assert.deepEqual(some.transfer_interest.charges.map((c) => c.id), [12]);
+});

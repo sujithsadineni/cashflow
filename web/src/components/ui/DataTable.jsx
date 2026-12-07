@@ -29,10 +29,13 @@ import { useDesign } from '../../hooks/use-design';
  *                 has the width to breathe (Transactions, D237)
  *   attention     row => boolean, optional — that row's ＋ pulses: it has
  *                 something to resolve (an unverified card payment, D199)
+ *   select        { head, cell(row), isSelected(row) }, optional (D440): a tick
+ *                 column first, its header `head` (select all), each row `cell(row)`
+ *   columns[].headerProps  extra attributes for that <th> (aria-sort)
  */
 export function DataTable({
   columns, rows, rowKey, renderDetail, onRowClick, empty = 'Nothing here yet.',
-  groupOf, groupLabel = (key) => key, fixed = false, stickyHeader = false, attention, roomy = false, initialOpen,
+  groupOf, groupLabel = (key) => key, fixed = false, stickyHeader = false, attention, roomy = false, initialOpen, select = null,
 }) {
   const cellY = roomy ? 'py-3' : 'py-2';
   const gap = roomy ? 'pr-6' : 'pr-4';
@@ -52,7 +55,7 @@ export function DataTable({
   if (rows.length === 0) return <p className="py-10 text-center text-sm text-muted">{empty}</p>;
 
   const expandable = Boolean(renderDetail);
-  const colCount = columns.length + (expandable ? 1 : 0);
+  const colCount = columns.length + (expandable ? 1 : 0) + (select ? 1 : 0);
   // A column hidden on a phone keeps its place at zero width rather than
   // display:none (D232): the month rows span every column, and a removed cell
   // would shift the columns after it into the wrong slots.
@@ -75,11 +78,13 @@ export function DataTable({
       >
         <thead>
           <tr className={`table-head border-b text-left ${vivid ? 'border-rule bg-band/60 text-ink/70' : 'border-rule-str bg-raised text-muted'}`}>
-            {expandable && <th className="w-14 py-2.5 pl-3" aria-label="Details" />}
+            {select && <th className={`w-10 py-2.5 pl-4 ${stickyHeader ? `sticky top-0 z-[1] ${vivid ? 'bg-band' : 'bg-raised'}` : ''}`}>{select.head}</th>}
+            {expandable && <th className={`w-14 py-2.5 pl-3 ${stickyHeader ? `sticky top-0 z-[1] ${vivid ? 'bg-band' : 'bg-raised'}` : ''}`} aria-label="Details" />}
             {columns.map((c, i) => (
               <th
                 key={c.key}
-                className={`${roomy ? 'py-3.5' : 'py-2.5'} ${gap} font-normal ${onPhone(c)} ${!expandable && i === 0 ? 'pl-4' : ''} ${
+                {...c.headerProps}
+                className={`${roomy ? 'py-3.5' : 'py-2.5'} ${gap} font-normal ${onPhone(c)} ${!expandable && !select && i === 0 ? 'pl-4' : ''} ${
                   stickyHeader ? `sticky top-0 z-[1] ${vivid ? 'bg-band' : 'bg-raised'}` : ''
                 } ${c.headerClassName ?? ''}`}
               >
@@ -101,7 +106,7 @@ export function DataTable({
                   <tr className={`group-row ${vivid ? 'bg-vivid-green/5' : 'bg-band/70'}`}>
                     <td
                       colSpan={colCount}
-                      className={`py-1.5 pl-4 text-xs font-medium ${vivid ? 'text-vivid-green' : 'uppercase tracking-wide text-muted'}`}
+                      className={`py-1.5 pl-4 text-xs font-medium ${vivid ? 'text-vivid-green' : 'text-muted'}`}
                     >
                       {groupLabel(group)}
                     </td>
@@ -112,8 +117,9 @@ export function DataTable({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={`border-b border-rule transition-colors ${i % 2 === 1 ? 'bg-band/40' : 'bg-raised'} ${
                     vivid ? 'hover:bg-vivid-green/5' : 'hover:bg-band/70'
-                  } ${onRowClick ? 'cursor-pointer' : ''} ${isOpen ? (vivid ? 'bg-vivid-green/5' : 'bg-band/70') : ''}`}
+                  } ${onRowClick ? 'cursor-pointer' : ''} ${isOpen || select?.isSelected(row) ? (vivid ? 'bg-vivid-green/5' : 'bg-band/70') : ''}`}
                 >
+                  {select && <td className={`${cellY} pl-4 align-middle`}>{select.cell(row)}</td>}
                   {expandable && (
                     <td className={`${cellY} pl-3 pr-3 align-middle`}>
                       {/* The ＋ sits in its own 3.5rem column: room to breathe before the date (D242). */}
@@ -154,7 +160,7 @@ export function DataTable({
                     </td>
                   )}
                   {columns.map((c, ci) => (
-                    <td key={c.key} className={`${cellY} ${gap} align-middle ${onPhone(c)} ${!expandable && ci === 0 ? 'pl-4' : ''} ${c.className ?? ''}`}>
+                    <td key={c.key} className={`${cellY} ${gap} align-middle ${onPhone(c)} ${!expandable && !select && ci === 0 ? 'pl-4' : ''} ${c.className ?? ''}`}>
                       {phoneContent(c, c.render(row))}
                     </td>
                   ))}

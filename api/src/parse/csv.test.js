@@ -223,3 +223,10 @@ test('file: empty file is an error', () => {
   assert.equal(parseStatementCsv('').ok, false);
   assert.equal(parseStatementCsv('Date,Description,Amount\n').ok, false);
 });
+
+test('a CSV row never keeps a card number, but keeps a store number beside its phone (D449)', () => {
+  const { rows } = parseStatementCsv('Date,Description,Amount\n09/01/2026,REFUND TO CARD 4111 1111 1111 1111,12.00\n09/02/2026,BIG BOX WHSE #0187 770-555-0142 GA,-5.00\n');
+  assert.equal(rows[0].description, 'REFUND TO CARD [redacted]');
+  assert.ok(!rows[0].raw_text.includes('4111'), 'nor its raw line');
+  assert.equal(rows[1].description, 'BIG BOX WHSE #0187 770-555-0142 GA');
+});

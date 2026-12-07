@@ -62,7 +62,40 @@ const WHOLE = { univers: 'University', universi: 'University', restaur: 'Restaur
 const titleCase = (s) => s.split(' ').map((w) => (w === w.toUpperCase() ? w.toLowerCase().replace(/(^|[&-])([a-z])/g, (m) => m.toUpperCase()) : w)).join(' ');
 
 /** A likely merchant name, or null when the line names none. */
+// An Amex offer's credit, by its offer code: "K3SV:0005 20.00% back", "K3SV:0001 200.00 credit". It
+// names no shop and stays unnamed (D367); learning skips it too (D436).
+export const AMEX_OFFER = /^[A-Z0-9]{4}:\d{4}\s+[\d.,]+(%\s+back|\s+credit)\b/i;
+
+/**
+ * A vending machine's line, as "<operator> Vending" (D437): the card readers' processors (Nayax,
+ * Cantaloupe's CTLP*) come off, a glued or cut operator is read whole ("lpnvending" → LPN Vending,
+ * "WWW.IVSVEND.COM" → IVS Vending), and the two bottlers stand for their own machines. null when the
+ * line isn't a vending one.
+ */
+// Coca-Cola sells to people almost only through its machines; Pepsi's name is on other things
+// (a stadium), so it counts only as a bottler or behind a card reader.
+const BOTTLERS = [[/^coca[\s-]?cola\b/i, 'Coca-Cola Vending', false], [/^pepsi\s+bottling\b/i, 'Pepsi Vending', false], [/^pepsi\b/i, 'Pepsi Vending', true]];
+export function vendingName(description) {
+  const line = (description ?? '').trim()
+    .replace(/^(aplpay|apple pay|gpay|google pay)\s+/i, '')
+    .replace(/^(nayax\s*\*+|ctlp\s?\*)\s*/i, '');
+  const viaReader = line !== (description ?? '').trim().replace(/^(aplpay|apple pay|gpay|google pay)\s+/i, '');
+  for (const [re, name, readerOnly] of BOTTLERS) if (re.test(line) && (!readerOnly || viaReader)) return name;
+  const site = line.match(/^(?:www\.)?([a-z]{2,6})vend(?:ing)?\.com\b/i);
+  if (site) return `${site[1].toUpperCase()} Vending`;
+  const glued = line.match(/^([a-z]{2,4})vending\b/i);
+  if (glued) return `${glued[1].toUpperCase()} Vending`;
+  const spaced = line.match(/^([a-z][a-z&']*(?:\s+[a-z][a-z&']*){0,2}?)\s+vending\b/i);
+  if (spaced) {
+    const op = spaced[1].split(/\s+/).map((w) => (w.length <= 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(' ');
+    return `${op} Vending`;
+  }
+  return viaReader && /vend/i.test(line) ? 'Vending Machine' : null;
+}
+
 export function nameFromLine(description, cities = new Set()) {
+  const vending = vendingName(description);
+  if (vending) return vending;
   const line = (description ?? '').trim();
   if (GENERIC.test(line)) return null;
   // "TST*RALEIGH - TACO VIDA": when the part before the dash is only a city, the merchant is after it.
@@ -97,6 +130,9 @@ function read(line, cities) {
   // A city stuck to the last word ("GRILL FFRiverton"): the city comes off.
   const stuck = w.length > 1 && [...cities].find((c) => !c.includes(' ') && c.length >= 5 && w.at(-1).toLowerCase().endsWith(c) && w.at(-1).length > c.length);
   if (stuck) w = [...w.slice(0, -1), w.at(-1).slice(0, -stuck.length)];
+  // A company's legal form ends its name: "LOTUS THAI LLC GEORGETOWN" is Lotus Thai.
+  const legal = w.findIndex((x, i) => i > 0 && SUFFIX.test(x));
+  if (legal > 0) w = w.slice(0, legal);
   while (w.length > 1 && (SUFFIX.test(w.at(-1)) || w.at(-1).length === 1)) w.pop();
   w = w.slice(0, 4).map((x) => WHOLE[x.toLowerCase()] ?? x);
   const name = w.join(' ');

@@ -10,7 +10,7 @@ const list = (names) => (names.length <= 2 ? names.join(' and ') : `${names.slic
 
 /**
  * After a statement is approved: the save itself, then what the app found in
- * it (bills linked, new bills, payments matched, transfers linked, card
+ * it (a balance transfer added to Loans, bills linked, new bills, payments matched, transfers linked, card
  * dates and address learned, rows to review), each pointing where it lives.
  */
 export function approvalToasts(result) {
@@ -22,6 +22,8 @@ export function approvalToasts(result) {
   const found = [];
   let to = null;
   const note = (text, path) => { found.push(text); to ??= path; };
+  // A balance transfer the statement shows, tracked as a loan at once (D479).
+  if (f.loans_added?.length) note(`added to Loans: ${list(f.loans_added)}`, '/settings?tab=loans');
   if (f.bills_linked?.length) note(`${list(f.bills_linked)} charged`, '/recurring');
   if (f.new_bills?.length) note(`new recurring: ${list(f.new_bills)}`, '/recurring?bill=new');
   if (f.payments_verified) note(`${plural(f.payments_verified, 'payment', 'payments')} matched`, '/review?tab=payments');
@@ -40,7 +42,7 @@ export function approvalToasts(result) {
 
 /** A transaction edited in place (D384): named by what changed ("Category changed"), the line saying which and to what. */
 export function editedToast(name, field, value, onUndo) {
-  const key = { category: 'txn.category', txn_type: 'txn.type', merchant: 'txn.merchant', payment_method: 'txn.paid_with' }[field] ?? 'txn.category';
+  const key = { category: 'txn.category', txn_type: 'txn.type', merchant: 'txn.merchant', payment_method: 'txn.paid_with', spender_person_id: 'txn.person', place: 'txn.place' }[field] ?? 'txn.category';
   return {
     message: `${name ?? 'Transaction'} → ${value ?? 'none'}`,
     options: { name: key, duration: 5000, ...(onUndo ? { action: { label: 'Undo', onClick: onUndo } } : {}) },

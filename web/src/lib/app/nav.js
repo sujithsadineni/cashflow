@@ -16,6 +16,8 @@ export const NAV_GROUPS = [
     // Its own page (D212): it was a pop-up behind a button on Transactions.
     { to: '/review', label: 'Review', icon: 'review' },
     { to: '/recurring', label: 'Recurring', icon: 'recurring' },
+    // Where the month's money was spent, driven day by day (D446).
+    { to: '/map', label: 'Map', icon: 'map' },
   ],
   [
     { to: '/import', label: 'Import', icon: 'import' },

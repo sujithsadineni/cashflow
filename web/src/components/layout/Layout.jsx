@@ -16,6 +16,10 @@ import { NAV_GROUPS, pageTitle } from '../../lib/app/nav';
 import { AppearanceToggle } from '../settings/AppearanceToggle';
 import { PageSkeleton } from '../ui/Loading';
 
+// A private copy can name itself in a strip atop the sidebar; household/ is
+// never published (D259), so a public clone finds nothing here and shows none.
+const EnvStrip = Object.values(import.meta.glob('../../household/EnvStrip.jsx', { eager: true }))[0]?.EnvStrip ?? (() => null);
+
 /**
  * A left sidebar rather than a top bar: it scales to more items
  * without crowding, and leaves the full page width to the numbers.
@@ -79,6 +83,12 @@ const ICONS = {
       <path d="M5 13.5V11h2.5" {...strokeProps} />
     </svg>
   ),
+  map: (
+    <svg {...iconProps}>
+      <path d="M1.8 3.6l4-1.6 4.4 1.8 4-1.6v10.2l-4 1.6-4.4-1.8-4 1.6z" {...strokeProps} />
+      <path d="M5.8 2v10.2M10.2 3.8V14" {...strokeProps} />
+    </svg>
+  ),
   alerts: (
     <svg {...iconProps}>
       <path d="M8 2.2c-1.8 0-3 1.4-3 3.4v1.6c0 1-.35 1.75-1 2.4h8c-.65-.65-1-1.4-1-2.4V5.6c0-2-1.2-3.4-3-3.4z" {...strokeProps} />
@@ -101,6 +111,7 @@ const VIVID_NAV = {
   transactions: { emoji: '🧾', tile: 'bg-vivid-teal/15', active: 'bg-vivid-teal/10', bar: 'bg-vivid-teal' },
   review: { emoji: '✅', tile: 'bg-vivid-green/15', active: 'bg-vivid-green/10', bar: 'bg-vivid-green' },
   recurring: { emoji: '🔁', tile: 'bg-vivid-purple/15', active: 'bg-vivid-purple/10', bar: 'bg-vivid-purple' },
+  map: { emoji: '🗺️', tile: 'bg-vivid-teal/15', active: 'bg-vivid-teal/10', bar: 'bg-vivid-teal' },
   import: { emoji: '📥', tile: 'bg-vivid-amber/20', active: 'bg-vivid-amber/10', bar: 'bg-vivid-amber' },
   activity: { emoji: '📈', tile: 'bg-vivid-pink/15', active: 'bg-vivid-pink/10', bar: 'bg-vivid-pink' },
   settings: { emoji: '⚙️', tile: 'bg-rule/60', active: 'bg-band', bar: 'bg-ink' },
@@ -257,7 +268,7 @@ export function Layout() {
       <aside
         id="app-sidebar"
         className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-rule bg-paper px-5 py-8 shadow-lg transition-transform duration-200
-                    lg:static lg:z-auto lg:w-52 lg:translate-x-0 lg:bg-band/40 lg:shadow-none
+                    lg:sticky lg:top-0 lg:h-screen lg:z-auto lg:w-52 lg:translate-x-0 lg:bg-band/40 lg:shadow-none
                     ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="flex items-center justify-between">
@@ -308,6 +319,7 @@ export function Layout() {
 
         <div className="mt-auto flex flex-col gap-3 pt-8">
           {/* In the phone drawer they sit here (with Privacy's icon when it's on); from md up they're fixed bottom-left (below). */}
+          {!desktop && <EnvStrip />}
           {!desktop && <StatusIcons narrow />}
         </div>
       </aside>
@@ -347,6 +359,7 @@ export function Layout() {
       </main>
       {/* The left corner (D333): API, database, appearance, the mirror of the right one. */}
       {/* Centred under the sidebar (w-52, every design), so three or four icons sit in its middle. */}
+      {desktop && <EnvStrip className="fixed bottom-[76px] left-0 z-30 w-52 px-5" />}
       {desktop && <StatusIcons className="fixed bottom-5 left-0 z-30 w-52 px-3" />}
       {/* The corner (D332): the assistant beside the help button, in a row (the owner's request, D335),
           bottoms aligned, so the help menu's options rise above the help button alone. */}

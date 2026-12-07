@@ -381,6 +381,36 @@ export function detect(transactions, bills = [], { today, ignored = new Set() } 
 /* ------------------------------------------------------------------ status */
 
 /**
+ * A bill paid by hand (amount_varies): which cycle each payment paid. People pay these whenever
+ * they get to it, often well before the due day (Georgia Power due the 20th, paid the 1st), so
+ * the nearest-date rule leaves early payments covering nothing. Instead, oldest first, each
+ * payment (parts within SPLIT_DAYS count whole, D364) pays the earliest unpaid cycle from half a
+ * cycle late to one whole cycle early. Returns Map(cycle date -> { date, amount_cents }), for
+ * cycles up to `upTo`.
+ */
+export function paidCycles(bill, sorted, upTo) {
+  const { days } = CADENCES[bill.cadence];
+  const day = bill.match_days_of_month?.[0] ?? null;
+  const paid = new Map();
+  if (sorted.length === 0) return paid;
+  const half = days / 2;
+  const cycles = [];
+  const until = sorted.at(-1).posted_date > upTo ? sorted.at(-1).posted_date : upTo;
+  for (let e = step(sorted[0].posted_date, bill.cadence, -1, day); daysBetween(until, e) <= days; e = step(e, bill.cadence, 1, day)) {
+    if (daysBetween(sorted[0].posted_date, e) >= -half) cycles.push(e);
+  }
+  for (let i = 0; i < sorted.length; i++) {
+    const c = sorted[i];
+    let cents = c.amount_cents;
+    while (i + 1 < sorted.length && daysBetween(c.posted_date, sorted[i + 1].posted_date) <= SPLIT_DAYS) cents += sorted[++i].amount_cents;
+    const at = cycles.find((e) => !paid.has(e) && daysBetween(c.posted_date, e) >= -half && daysBetween(c.posted_date, e) <= days);
+    if (at) paid.set(at, { date: c.posted_date, amount_cents: cents });
+  }
+  for (const k of paid.keys()) if (k > upTo) paid.delete(k);
+  return paid;
+}
+
+/**
  * Where a bill stands today, from its own charges.
  *   due      — within 7 days
  *   upcoming — further out
@@ -396,7 +426,11 @@ export function billStatus(bill, charges, today) {
   const dates = charges.map((c) => c.posted_date).sort();
   const last = dates[dates.length - 1] ?? bill.last_seen_date ?? null;
   const day = bill.match_days_of_month?.[0] ?? null;
-  const next = last ? step(last, bill.cadence, 1, day) : bill.next_expected_date ?? null;
+  // A bill paid by hand is next due the cycle after the latest one its payments paid.
+  const paid = bill.amount_varies ? paidCycles(bill, [...charges].sort(byDate), '9999-12-31') : null;
+  const lastPaid = paid?.size ? [...paid.keys()].sort().at(-1) : null;
+  const next = lastPaid ? step(lastPaid, bill.cadence, 1, day)
+    : last ? step(last, bill.cadence, 1, day) : bill.next_expected_date ?? null;
   const monthly_cents = Math.round(Math.abs(bill.expected_amount_cents) * (30.44 / days));
 
   let state;
@@ -421,7 +455,7 @@ export function billStatus(bill, charges, today) {
     for (let i = 5; i >= 0; i--) {
       const at = step(expected, bill.cadence, -i, day);
       const half = days / 2;
-      const hit = dates.some((d) => Math.abs(daysBetween(at, d)) <= half);
+      const hit = paid ? paid.has(at) : dates.some((d) => Math.abs(daysBetween(at, d)) <= half);
       const before = dates.length > 0 && daysBetween(dates[0], at) < -half;
       history.push({ date: at, paid: before ? null : hit });
     }
@@ -465,21 +499,22 @@ export function monthView(bill, charges, month, today) {
   const first = sorted[0]?.posted_date;
   const half = days / 2;
   const used = new Set();
+  const paid = bill.amount_varies ? paidCycles(bill, sorted, end) : null;
   const occurrences = [...expected]
     .sort()
     .filter((at) => !first || daysBetween(first, at) >= -half)
     .map((at) => {
+      if (paid) {
+        const charge = paid.get(at);
+        if (charge) return { date: at, state: 'paid', charge };
+        return { date: at, state: daysBetween(at, today) > grace ? 'missed' : 'due', charge: null };
+      }
       const hit = sorted
         .filter((c) => !used.has(c.id ?? c.posted_date) && Math.abs(daysBetween(at, c.posted_date)) <= half)
         .sort((a, b) => Math.abs(daysBetween(at, a.posted_date)) - Math.abs(daysBetween(at, b.posted_date)))[0];
       if (hit) {
         used.add(hit.id ?? hit.posted_date);
-        // A variable bill paid in parts (two cards, two charges) counts whole (D364).
-        const parts = bill.amount_varies
-          ? sorted.filter((c) => !used.has(c.id ?? c.posted_date) && Math.abs(daysBetween(hit.posted_date, c.posted_date)) <= SPLIT_DAYS)
-          : [];
-        parts.forEach((c) => used.add(c.id ?? c.posted_date));
-        return { date: at, state: 'paid', charge: { date: hit.posted_date, amount_cents: hit.amount_cents + parts.reduce((n, c) => n + c.amount_cents, 0) } };
+        return { date: at, state: 'paid', charge: { date: hit.posted_date, amount_cents: hit.amount_cents } };
       }
       return { date: at, state: daysBetween(at, today) > grace ? 'missed' : 'due', charge: null };
     });

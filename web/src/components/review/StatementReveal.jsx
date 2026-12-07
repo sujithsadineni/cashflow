@@ -1,8 +1,10 @@
 import { easeInOut, glideTo } from '../../lib/imports/glide';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { formatMoney, formatShortDate, maskName, shortPersonName, TXN_TYPE_LABELS } from '../../api';
 import { MerchantAvatar } from '../ui/MerchantAvatar';
+import { MarkedAvatar } from '../ui/PaymentMark';
 import { txnName } from '../../lib/transactions/txn-name';
 import { lineStep, markLine, runningTotals, tapeEnding } from '../../lib/imports/reading-styles';
 import { useColumns } from '../../hooks/use-columns';
@@ -102,8 +104,11 @@ const Tick = () => (
 const rawOf = (row) => row.raw_text ?? row.description ?? '';
 
 /** One row as the review table draws it: same cells, same widths. */
-function LandedRow({ row, iconFor, style, cellRef, rowRef, cols, order = 0 }) {
-  const name = txnName(row) ?? row.description ?? '—';
+function LandedRow({ row, iconFor, style, cellRef, rowRef, cols, order = 0, linkFor = null }) {
+  // A payment already matched (D435) lands under the name and logo it keeps after the reading,
+  // "From Bank of America Checking" ✓, not its raw line first and the name a moment later.
+  const link = linkFor?.(row) ?? null;
+  const name = link?.name ?? txnName(row) ?? row.description ?? '—';
   const arrive = (i) => ({ className: 'reveal-arrive', style: { animationDelay: `${style === 'highlight' ? 140 + i * 90 : 80 + i * 90}ms` } });
   return (
     // Organizing (D360): each row travels to its place by date, slowly, a beat after the one above it.
@@ -115,8 +120,10 @@ function LandedRow({ row, iconFor, style, cellRef, rowRef, cols, order = 0 }) {
       <td className="py-2 pr-4 align-middle">
         <div className="flex items-center gap-2">
           <span className={style === 'tape' ? '' : 'reveal-pop'}>
-            <MerchantAvatar merchant={row.merchant} description={row.description} txnType={row.txn_type} amountCents={row.amount_cents}
-              categoryName={row.category_name ?? row.suggested_category} categoryIconKey={row.category_icon_key ?? iconFor(row.suggested_category)} size={26} clickable={false} />
+            <MarkedAvatar mark={link?.mark ?? null}>
+              <MerchantAvatar merchant={link ? link.logo : row.merchant} description={row.description} txnType={row.txn_type} amountCents={row.amount_cents}
+                categoryName={row.category_name ?? row.suggested_category} categoryIconKey={row.category_icon_key ?? iconFor(row.suggested_category)} size={26} clickable={false} />
+            </MarkedAvatar>
           </span>
           <span className="min-w-0">
             <span ref={cellRef?.('merchant')} className="block truncate text-ink">
@@ -249,7 +256,32 @@ function TapeTotal({ total, ending, done }) {
   );
 }
 
-export function StatementReveal({ rows: given, tally, style = 'paper', iconFor = () => null, paused = false, label, onDone, onProgress, pageBeside = false, printed = null, figures = null, figureKeys = [], notes = [], onFocusRow, onFocusFigure, headAtTop = false }) {
+/**
+ * The running total in the approve bar's left side (D434), beside the statement's page: what the
+ * rows add up to so far and what the balances say they should, then the stamp. Every reading style
+ * draws it there; the tape no longer needs its own under the rows.
+ */
+function BarTotal({ total, ending, done }) {
+  const expected = ending.kind === 'match' ? ending.cents : ending.kind === 'off' ? ending.expected : null;
+  return (
+    <span className="block min-w-0 text-[13px] leading-5">
+      {done && ending.kind === 'match' ? (
+        <span className="reveal-stamp flex items-center gap-1.5 text-ink"><span className="text-earn"><Tick /></span><span className="font-medium">Adds up to the cent.</span></span>
+      ) : done && ending.kind === 'off' ? (
+        <span className="reveal-stamp text-ink"><span className="font-medium text-warn">Doesn't add up:</span> <span className="font-mono tnum">{formatMoney(Math.abs(ending.gap))}</span> not accounted for</span>
+      ) : (
+        <span className="flex min-w-0 items-baseline gap-1.5 truncate text-muted">
+          Rows so far <span className="font-mono font-medium text-ink tnum"><CountUp cents={total} /></span>
+          {expected != null && <><span aria-hidden="true">·</span> printed <span className="font-mono tnum">{formatMoney(expected, { showSign: true })}</span></>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const PAUSED_SLOTS = 5;
+
+export function StatementReveal({ fill = false, linkFor = null, totalTarget = null, rows: given, tally, style = 'paper', iconFor = () => null, paused = false, label, onDone, onProgress, pageBeside = false, printed = null, figures = null, figureKeys = [], notes = [], onFocusRow, onFocusFigure, headAtTop = false }) {
   const figureCount = figureKeys.length;
   // As printed (D360): every line below plays in this order.
   const rows = useMemo(() => printedOrder(given, printed?.located), [given, printed]);
@@ -431,10 +463,20 @@ export function StatementReveal({ rows: given, tally, style = 'paper', iconFor =
   const cell = (row, i, current) => {
           if (i < shown) {
             const justLanded = i === shown - 1;
-            return <LandedRow key={row.id} row={row} iconFor={iconFor} style={style} cols={cols} cellRef={justLanded ? cellRef : null} rowRef={current ? focusRow : null} />;
+            return <LandedRow key={row.id} row={row} iconFor={iconFor} style={style} cols={cols} cellRef={justLanded ? cellRef : null} rowRef={current ? focusRow : null} linkFor={linkFor} />;
           }
-          // Waiting for its account (NEEDS_ACCOUNT): every style shows the printed lines until it's confirmed.
-          if (paused) return <PrintedRow key={row.id} row={row} reading={false} marking={false} readMs={readMs} span={cols.count} />;
+          // Waiting for its account (NEEDS_ACCOUNT): a few empty slots and how many rows wait for them,
+          // not every raw printed line in grey (owner, Nov 25). The rows play in once it's confirmed.
+          if (paused) {
+            const last = Math.min(PAUSED_SLOTS, rows.length - 1); // the note goes after the slots, or last on a short statement
+            if (i < last) return <tr key={row.id} className="h-12 border-b border-dashed border-rule"><td colSpan={cols.count} /></tr>;
+            if (i > last) return null;
+            return (
+              <tr key={row.id}><td colSpan={cols.count} className="py-4 text-center text-[13px] text-muted">
+                {rows.length} {rows.length === 1 ? 'row' : 'rows'} read · they come in once the card is confirmed
+              </td></tr>
+            );
+          }
           if (style === 'tape') return null;
           if (style === 'paper') {
             return <tr key={row.id} ref={(el) => { slotRefs.current[i] = el; if (current) focusRow.current = el; }} className="h-12 border-b border-dashed border-rule"><td colSpan={cols.count} /></tr>;
@@ -447,7 +489,7 @@ export function StatementReveal({ rows: given, tally, style = 'paper', iconFor =
     <div ref={tableRef} className="min-w-0">
       <table className="w-full table-fixed border-collapse text-sm">
         {/* The table holds still (D360): its header sticks under the status line while rows come in under it. */}
-        <thead className={paused ? '' : 'sticky z-10'} style={paused ? undefined : { top: headHeight }}>
+        <thead className={paused ? '' : 'sticky z-10'} style={paused ? undefined : { top: fill ? 0 : headHeight }}>
           <tr className="table-head border-y border-rule bg-band text-left text-xs text-muted">
             <th className="w-9 bg-band py-2 pl-3 font-normal sm:w-10"><span className="sr-only">Selected</span></th>
             {cols.date && <th className={`${cols.type ? 'w-20' : 'w-16'} bg-band py-2 pr-3 font-normal`}>Date</th>}
@@ -460,7 +502,7 @@ export function StatementReveal({ rows: given, tally, style = 'paper', iconFor =
         </thead>
         <tbody>
           {/* One list, the same keys before and after, so organizing moves each row rather than redrawing it (D360). */}
-          {sorted ? byDate(rows).map((row, i) => <LandedRow key={row.id} row={row} iconFor={iconFor} style={style} cols={cols} order={i} />)
+          {sorted ? byDate(rows).map((row, i) => <LandedRow key={row.id} row={row} iconFor={iconFor} style={style} cols={cols} order={i} linkFor={linkFor} />)
             : rows.flatMap((row, i) => {
               const current = i === Math.min(at, rows.length - 1);
               // A person's line, once their first row is reached (D360).
@@ -472,15 +514,19 @@ export function StatementReveal({ rows: given, tally, style = 'paper', iconFor =
             })}
         </tbody>
       </table>
-      {style === 'tape' && <TapeTotal total={shown ? totals[shown - 1] : 0} ending={ending} done={finished} />}
+      {style === 'tape' && !totalTarget && <TapeTotal total={shown ? totals[shown - 1] : 0} ending={ending} done={finished} />}
+      {totalTarget && createPortal(<BarTotal total={shown ? totals[shown - 1] : 0} ending={ending} done={finished} />, totalTarget)}
     </div>
   );
 
   return (
-    <div ref={outerRef} onClick={() => !paused && doneRef.current?.()} className={paused ? '' : 'cursor-pointer'}>
+    // Beside the page (D435), laid out like the review after it: the head fixed, the rows in their own
+    // scroll with the header at its top. With the head as a sticky layer inside the scroll, gliding and
+    // organizing left the first row under the header.
+    <div ref={outerRef} onClick={() => !paused && doneRef.current?.()} className={`${fill ? 'flex min-h-0 flex-1 flex-col' : ''} ${paused ? '' : 'cursor-pointer'}`}>
       {/* The head holds still while the rows come in under it (D360): the summary, read first, box by box;
           then, half and half, the reading's progress and what the statement shows that's worth knowing. */}
-      <div ref={headRef} className={paused ? '' : `sticky top-0 z-20 flow-root bg-raised ${headAtTop ? '-mt-4 pt-4' : 'pt-1'}`}>
+      <div ref={headRef} className={fill ? 'flow-root shrink-0' : paused ? '' : `sticky top-0 z-20 flow-root bg-raised ${headAtTop ? '-mt-4 pt-4' : 'pt-1'}`}>
         {figures?.(paused ? Infinity : intro ?? Infinity, intro ? figureKeys[intro - 1] : null)}
         {!paused && (
           <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -516,7 +562,7 @@ export function StatementReveal({ rows: given, tally, style = 'paper', iconFor =
           <Sheet rows={rows} at={at} phase={phase} lineRefs={lineRefs} sheetRef={sheetRef} label={label} />
           {table}
         </div>
-      ) : table}
+      ) : fill ? <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">{table}</div> : table}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { useDuplicateCount } from '../../hooks/use-duplicates';
 import { paymentsToTrace } from '../../lib/review/upload-view';
 import { ReviewSilent } from './ReviewLists';
 import { ListSkeleton } from '../ui/Loading';
+import { SYSTEM } from '../../lib/app/apple-colors';
 
 /**
  * Glass Review (D249). A Mail-style split view: the rows to fix on the
@@ -32,12 +33,12 @@ import { ListSkeleton } from '../ui/Loading';
  */
 
 const TABS = [
-  { value: 'findings', label: 'To fix', icon: 'checkmark-done', color: '#34C759' },
-  { value: 'statements', label: 'Statements', icon: 'document-text', color: '#007AFF' },
-  { value: 'silent', label: 'Silent months', icon: 'calendar', color: '#8E8E93' },
-  { value: 'payments', label: 'Payments', icon: 'card', color: '#FF9500' },
-  { value: 'duplicates', label: 'Duplicates', icon: 'albums', color: '#AF52DE' },
-  { value: 'merchants', label: 'Merchants', icon: 'pricetag', color: '#FF2D55' },
+  { value: 'findings', label: 'To fix', icon: 'checkmark-done', color: SYSTEM.green },
+  { value: 'statements', label: 'Statements', icon: 'document-text', color: SYSTEM.blue },
+  { value: 'silent', label: 'Silent months', icon: 'calendar', color: SYSTEM.gray },
+  { value: 'payments', label: 'Payments', icon: 'card', color: SYSTEM.orange },
+  { value: 'duplicates', label: 'Duplicates', icon: 'albums', color: SYSTEM.purple },
+  { value: 'merchants', label: 'Merchants', icon: 'pricetag', color: SYSTEM.pink },
 ];
 // Vivid's tabs (D395): emoji on Vivid's tints, matched to the Glass glyph's colour.
 const VIVID_TABS = {
@@ -364,7 +365,7 @@ export function GlassReview({ categories, onResolved, tab, setTab, StatementsPan
   const gapCount = useStatementGapCount();
   const duplicateCount = useDuplicateCount();
   const silentCount = useSilentCount();
-  const statementsCount = (data?.statements?.filter((s) => s.hint?.kind !== 'small').length ?? 0) + gapCount;
+  const statementsCount = (data?.statements?.filter((s) => s.hint?.kind !== 'small').length ?? 0) + (data?.waiting?.length ?? 0) + gapCount;
 
   const move = useCallback((step) => {
     if (entries.length === 0) return;
@@ -498,10 +499,10 @@ export function GlassReview({ categories, onResolved, tab, setTab, StatementsPan
       {!data && !error && <ListSkeleton />}
 
       {data && tab === 'findings' && (entries.length === 0 ? (
-        <Group as="div" className="flex flex-col items-center gap-3 px-6 py-14 text-center">
-          <GlyphTile icon="checkmark-done" color="#34C759" size={56} />
-          <p className="text-[20px] font-semibold text-ink">All caught up</p>
-          <p className="max-w-sm text-[14px] text-muted">Every saved row agrees with today's rules. Re-check after an import, or any time.</p>
+        // The same quiet "all clear" as the other tabs (D486): a title and one line, no icon tile.
+        <Group as="div" className="px-6 py-10 text-center">
+          <p className="text-[17px] font-semibold text-ink">All caught up</p>
+          <p className="mt-1 text-[13px] text-muted">Every saved row agrees with today's rules. Re-check after an import, or any time.</p>
         </Group>
       ) : (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(19rem,25rem)_minmax(0,1fr)]">

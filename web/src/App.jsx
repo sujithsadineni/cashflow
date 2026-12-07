@@ -16,7 +16,12 @@ const Cards = page(() => import('./components/cards/Cards'), 'Cards');
 const Transactions = page(() => import('./components/transactions/Transactions'), 'Transactions');
 const Imports = page(() => import('./components/imports/Imports'), 'Imports');
 const Recurring = page(() => import('./components/recurring/Recurring'), 'Recurring');
+const MapPage = page(() => import('./components/map/MapPage'), 'MapPage');
 const ActivityLog = page(() => import('./components/activity/ActivityLog'), 'ActivityLog');
+// The Loans drill-down's three sample layouts, to choose from (Nov 15); development only.
+const LoansPreview = import.meta.env.DEV ? lazy(() => import('./components/loans/LoanStudio')) : null;
+// The upload animation as a mock, every scenario from made-up data (Nov 25); development only.
+const UploadPreview = import.meta.env.DEV ? lazy(() => import('./components/upload-studio/UploadStudio')) : null;
 const Settings = page(() => import('./components/settings/Settings'), 'Settings');
 const Review = page(() => import('./components/review/TransactionReview'), 'TransactionReview');
 import { MerchantIconsProvider } from './context/merchant-icons-context';
@@ -72,7 +77,10 @@ export default function App() {
               />
               <Route path="review" element={<Review categories={categories} onResolved={load} />} />
               <Route path="recurring" element={<Recurring />} />
+              <Route path="map" element={<MapPage />} />
               <Route path="activity" element={<ActivityLog categories={categories} accounts={accounts} people={people} />} />
+              {LoansPreview && <Route path="loans-preview" element={<LoansPreview accounts={accounts} />} />}
+              {UploadPreview && <Route path="upload-preview" element={<UploadPreview />} />}
               <Route
                 path="settings"
                 element={

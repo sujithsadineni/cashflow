@@ -118,7 +118,7 @@ export function ReviewStatements({ data, reload }) {
   const accounts = useAccounts();
   const notify = useNotify();
   const [busy, setBusy] = useState(false);
-  const rows = statementAccounts({ view, statements: data.statements ?? [], accountIdByName: accounts.idByName });
+  const rows = statementAccounts({ view, statements: data.statements ?? [], waiting: data.waiting ?? [], accountIdByName: accounts.idByName });
 
   const flip = async (s) => {
     setBusy(true);
@@ -139,6 +139,7 @@ export function ReviewStatements({ data, reload }) {
     art: <Art account={accounts.byId(r.account_id) ?? accounts.byName(r.name)} />, data: r,
   });
   const sections = [
+    { key: 'waiting', label: 'Waiting to approve', rows: rows.filter((r) => r.worst === 'waiting').map(toRow) },
     { key: 'missing', label: 'Missing statements', rows: rows.filter((r) => r.worst === 'missing').map(toRow) },
     { key: 'off', label: "Don't add up", rows: rows.filter((r) => r.worst === 'off').map(toRow) },
     { key: 'problem', label: 'Saved wrong', rows: rows.filter((r) => r.worst === 'problem').map(toRow) },
@@ -155,6 +156,16 @@ export function ReviewStatements({ data, reload }) {
             {r.missing.length > 0 && <Link to="/import" className={UPLOAD}>Upload</Link>}
           </Header>
           <div className="space-y-7">
+            {r.waiting.length > 0 && (
+              <GroupBlock header="Waiting to approve" footer="Uploaded and read, but not saved: their rows aren't in your transactions until you approve them.">
+                {r.waiting.map((w) => (
+                  <GroupRow key={w.batch_id} label={<span className="tnum">{w.period_start ? `${formatShortDate(w.period_start)} – ${formatShortDate(w.period_end)}, ${w.period_end.slice(0, 4)}` : 'Dates not read'}</span>}>
+                    <span className="truncate text-[13px] text-muted tnum">{w.pending_count} {w.pending_count === 1 ? 'row' : 'rows'} · uploaded {formatShortDate(w.uploaded_on)}</span>
+                    <Link to={`/import?open=${w.batch_id}`} className={UPLOAD}>Open</Link>
+                  </GroupRow>
+                ))}
+              </GroupBlock>
+            )}
             {r.missing.length > 0 && (
               <GroupBlock header="Missing" footer="Your other statements show these exist. Banks name a statement by the month it closes.">
                 {r.missing.map((s) => (

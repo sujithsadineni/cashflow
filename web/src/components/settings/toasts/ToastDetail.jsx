@@ -46,7 +46,7 @@ export function ToastDetail({ toastKey, saved, design, onRename }) {
           </div>
         </div>
         <GroupButton onClick={() => notify(def.example, { name: toastKey, action: def.action ? { label: def.action, onClick: () => {} } : null })}>
-          Show It
+          Show it
         </GroupButton>
       </GroupBlock>
 

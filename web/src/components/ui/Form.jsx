@@ -185,11 +185,14 @@ export function Segmented({ value, onChange, options, size = 'md', tone = 'neutr
 export function Button({ variant = 'primary', size = 'md', children, ...props }) {
   const { design } = useDesign();
   const primary = design === 'vivid'
-    ? 'bg-vivid-green text-white shadow-sm hover:bg-vivid-green/90 active:scale-[0.98] disabled:bg-faint'
-    : 'bg-ink text-paper hover:bg-ink/90 disabled:bg-faint';
+    ? 'bg-vivid-green text-white shadow-sm hover:bg-vivid-green/90 active:scale-[0.98] disabled:bg-band disabled:text-muted disabled:shadow-none'
+    // Disabled: a quiet fill with readable text. It was bg-faint under text-paper, which in dark mode
+    // is near-black on grey ("Read it, free" before a file is picked, D428).
+    : 'bg-ink text-paper hover:bg-ink/90 disabled:bg-band disabled:text-muted';
   const styles = {
     primary,
-    quiet: 'border border-rule text-ink hover:bg-band',
+    // Disabled had no look of its own (D433): it read as live beside a disabled primary.
+    quiet: 'border border-rule text-ink hover:bg-band disabled:cursor-not-allowed disabled:text-faint disabled:hover:bg-transparent',
   }[variant];
   const padding = size === 'sm' ? 'px-3 py-1.5 text-sm' : 'px-4 py-2';
 

@@ -171,3 +171,37 @@ test('named on the statement: the source the card line prints, before its bank s
   const [m] = matchPayments({ payments: [{ ...bofaPay(1, '2025-03-10', 8700), description: 'Online payment from CHK 5504' }], bankRows: [], bankAccounts: banks });
   assert.deepEqual([m.status, m.via, m.reason, m.detail.likely_account_id, m.detail.covered_from], ['named', 'statement', 'statement_missing', 4, '2025-12-17']);
 });
+
+test('a bank row naming another issuer, or another card\'s last 4, is never this card\'s bill', async () => {
+  const { looksLikeBill, printedCard, issuerNamedBy } = await import('./payment-match.js');
+  const amex = { description: 'AMEX EPAYMENT ACH PMT', txn_type: 'payment' };
+  assert.equal(looksLikeBill(amex, 'Zolve'), false, 'typed payment, but it names Amex');
+  assert.equal(looksLikeBill(amex, 'American Express'), true);
+  const crd = { description: 'Online Banking payment to CRD 5202 Confirmation# 123', txn_type: 'payment' };
+  assert.equal(printedCard(crd.description), '5202');
+  assert.equal(issuerNamedBy(crd.description), 'Bank of America');
+  assert.equal(looksLikeBill(crd, 'Bank of America', ['5201', '5202']), true, 'a number the card has had');
+  assert.equal(looksLikeBill(crd, 'Bank of America', ['5203']), false, 'the other BofA card');
+  assert.equal(looksLikeBill({ description: 'TRANSFER OUT', txn_type: 'transfer' }, 'Zolve'), true, 'names nobody: still a candidate');
+});
+
+test('a payment the card advanced and reversed (Zolve) is found up to two weeks after the bank sent it', () => {
+  const zolve = (advanced) => ({ id: 1, account_id: 3, posted_date: '2025-12-06', amount_cents: 50000, description: 'Bill Payment from Chase', issuer: 'Zolve', advanced });
+  const chaseRow = { id: 10, account_id: 7, posted_date: '2025-11-26', amount_cents: -50000, description: 'Zolved Bank To CA Account Title', txn_type: 'payment' };
+  const accounts = [{ id: 7, periods: [period('2025-11-01', '2025-12-31')] }];
+  assert.equal(matchPayments({ payments: [zolve(true)], bankRows: [chaseRow], bankAccounts: accounts })[0].status, 'verified');
+  const unnamed = { ...chaseRow, description: 'ONLINE TRANSFER TO CARD' };
+  assert.equal(matchPayments({ payments: [zolve(true)], bankRows: [unnamed], bankAccounts: accounts })[0].status, 'verified', 'the reversal alone widens it');
+  assert.notEqual(matchPayments({ payments: [zolve(false)], bankRows: [unnamed], bankAccounts: accounts })[0].status, 'verified', '10 days, no reversal, no name: outside');
+});
+
+test('a bank row naming the card\'s issuer is found up to two weeks back, but never beats one in the usual window', () => {
+  const p = { id: 1, account_id: 3, posted_date: '2024-11-14', amount_cents: 32328, description: 'Bill Payment from Bank of America', issuer: 'Zolve' };
+  const named = { id: 10, account_id: 11, posted_date: '2024-11-06', amount_cents: -32328, description: 'ZolveD DES:Bank to Ca INDN:ZOLVE REPAYMENT', txn_type: 'payment' };
+  const plain = { id: 11, account_id: 4, posted_date: '2024-11-13', amount_cents: -32328, description: 'ONLINE TRANSFER', txn_type: 'transfer' };
+  const accounts = [{ id: 11, periods: [period('2024-10-01', '2024-12-31')] }, { id: 4, periods: [period('2024-10-01', '2024-12-31')] }];
+  assert.equal(matchPayments({ payments: [p], bankRows: [named], bankAccounts: accounts })[0].bank_transaction_id, 10);
+  assert.equal(matchPayments({ payments: [p], bankRows: [named, plain], bankAccounts: accounts })[0].bank_transaction_id, 11, 'inside the window wins');
+  const vague = { ...named, description: 'ONLINE TRANSFER' };
+  assert.notEqual(matchPayments({ payments: [p], bankRows: [vague], bankAccounts: accounts })[0].status, 'verified', '8 days back with no name is no match');
+});

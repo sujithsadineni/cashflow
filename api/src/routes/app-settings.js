@@ -39,9 +39,13 @@ appSettingsRouter.get('/:key', async (req, res, next) => {
   }
 });
 
+// Written only by the server itself; a PUT here could stop daily backups (2026-11-24 security audit).
+const SERVER_KEYS = new Set(['last_backup']);
+
 appSettingsRouter.put('/:key', async (req, res, next) => {
   try {
-    if (!('value' in req.body)) {
+    if (SERVER_KEYS.has(req.params.key)) return res.status(403).json({ error: 'This setting is kept by the app itself' });
+    if (!('value' in (req.body ?? {}))) {
       return res.status(400).json({ error: '"value" is required', field: 'value' });
     }
     await query(

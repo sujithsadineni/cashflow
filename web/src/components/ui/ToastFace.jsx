@@ -1,5 +1,6 @@
 import { motion } from 'motion/react';
 import { vividTone } from '../../lib/app/toast-surface';
+import { DARK } from '../../lib/app/apple-colors';
 
 /**
  * What a toast looks like (D383, a look per design D387, four kept D388): the card's own
@@ -22,7 +23,7 @@ const GLYPH = {
   info: { tone: 'bg-band text-muted', ring: 'text-faint', path: 'M8 7v5M8 4.5v.5' },
 };
 // Apple's system colours for the Island's glyph, which sits on black in every theme.
-const ISLAND = { success: '#30D158', error: '#FF453A', info: '#0A84FF' };
+const ISLAND = { success: DARK.green, error: DARK.red, info: DARK.blue };
 const RING = 2 * Math.PI * 13; // the timer ring's length
 
 function Ring({ toast, paused, className }) {

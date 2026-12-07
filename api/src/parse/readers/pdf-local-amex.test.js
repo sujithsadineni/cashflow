@@ -261,6 +261,14 @@ test('"Amex Offer Credit" printed on the line under the merchant makes that cred
   assert.equal(r.rows.find((row) => row.description.includes('APPLE STORE')).txn_type, 'refund');
 });
 
+test("the store's phone on the line under a charge is kept on its printed text, not its description (D473)", () => {
+  const pages = buildPages();
+  pages[2] = { pageNumber: 3, text: pages[2].text.replace(/Credits {3}Amount/, 'Credits   Amount\nMETA STORE   MENLO PARK   CA 03/20/26   -$10.00\n+16505550100\nMERCHANDISE') };
+  const row = extractAmexLocally(pages, CLASSIFICATIONS, noCleanup).rows.find((r) => r.description.startsWith('META STORE'));
+  assert.equal(row.description, 'META STORE MENLO PARK CA');
+  assert.equal(row.raw_text.split('\n')[1], '+16505550100');
+});
+
 test("the Reward Dollars box: the figure under 'as of', not the card's New Balance beside it (D331)", async () => {
   const { extractRewardDollars } = await import('./pdf-local-amex.js');
   const pageOne = 'Account Ending 7-01234\n Reward Dollars\n New Balance   $512.40\n as of 08/25/2026\n 143.27\nMinimum Payment Due   $40.00';

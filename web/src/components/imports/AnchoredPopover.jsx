@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion, useIsPresent, useReducedMotion } from 'motion/react';
 
 /**
  * A small popup hung from the thing it's about (D325): a locked PDF's Open
@@ -15,6 +15,11 @@ import { motion, useReducedMotion } from 'motion/react';
 
 const WIDTH = 340;
 const GAP = 12;
+const R = 14; // the hole's corner, matching the ring's rounded-[14px]
+const SPRING = { type: 'spring', stiffness: 420, damping: 32 };
+
+/** A rounded rectangle as path commands, so the hole's corners follow the ring's (a square hole showed dark corners). */
+const roundRect = ({ x, y, w, h }) => `M${x + R} ${y}h${w - 2 * R}a${R} ${R} 0 0 1 ${R} ${R}v${h - 2 * R}a${R} ${R} 0 0 1 -${R} ${R}h-${w - 2 * R}a${R} ${R} 0 0 1 -${R} -${R}v-${h - 2 * R}a${R} ${R} 0 0 1 ${R} -${R}Z`;
 
 /** Where the hole, the ring and the popup go, from the anchor's place on screen. */
 function useAnchor(anchorRef) {
@@ -35,12 +40,15 @@ function useAnchor(anchorRef) {
 export function AnchoredPopover({ anchorRef, label, busy = false, onClose, as = 'div', onSubmit, children }) {
   const still = useReducedMotion();
   const rect = useAnchor(anchorRef);
+  // Inside the page's AnimatePresence it stays on screen while it closes: ignore Esc and clicks then.
+  const present = useIsPresent();
+  const live = present && !busy;
 
   useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+    const esc = (e) => { if (e.key === 'Escape' && live) onClose(); };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [busy, onClose]);
+  }, [live, onClose]);
 
   if (!rect) return null;
   // The hole in the blur, a little bigger than the anchor, and the popup under it (or over it near the bottom).
@@ -52,27 +60,35 @@ export function AnchoredPopover({ anchorRef, label, busy = false, onClose, as = 
   const left = Math.min(Math.max(16, rect.left + rect.width / 2 - width / 2), vw - 16 - width);
   const below = vh - (hole.y + hole.h) > 210;
   const caretX = Math.min(Math.max(18, rect.left + rect.width / 2 - left), width - 18);
-  const clip = `path(evenodd, 'M0 0H${vw}V${vh}H0Z M${hole.x} ${hole.y}h${hole.w}v${hole.h}h-${hole.w}Z')`;
+  const clip = `path(evenodd, 'M0 0H${vw}V${vh}H0Z ${roundRect(hole)}')`;
   const Panel = as === 'form' ? motion.form : motion.div;
+  // The panel grows out of the box it points at, and goes back into it.
+  const tucked = { opacity: 0, y: below ? -10 : 10, scale: 0.86 };
 
   return createPortal(
     <>
-      <motion.div aria-hidden="true" className="fixed inset-0 z-[60] bg-ink/25 backdrop-blur-[3px]" style={{ clipPath: clip }}
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}
-        onPointerDown={() => { if (!busy) onClose(); }} />
-      {/* The anchor, sharp in its hole, ringed so the popup reads as its own. */}
-      <span aria-hidden="true" className="pointer-events-none fixed z-[61] rounded-xl ring-2 ring-info"
-        style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }} />
+      <motion.div aria-hidden="true" className="fixed inset-0 z-[60] bg-ink/25 backdrop-blur-[3px]" style={{ clipPath: clip, pointerEvents: present ? 'auto' : 'none' }}
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: still ? 0 : 0.25 }}
+        onPointerDown={() => { if (live) onClose(); }} />
+      {/* The anchor, sharp in its hole, ringed so the popup reads as its own: the ring closes in on it, once. */}
+      <motion.span aria-hidden="true" className="pointer-events-none fixed z-[61] rounded-[14px] ring-2 ring-info"
+        style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }}
+        initial={still ? false : { opacity: 0, scale: 1.12 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.06, transition: { duration: still ? 0 : 0.18 } }}
+        transition={still ? { duration: 0 } : { ...SPRING, delay: 0.05 }} />
 
       <Panel role="dialog" aria-label={label} onSubmit={onSubmit}
-        initial={still ? false : { opacity: 0, y: below ? -6 : 6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+        initial={still ? false : tucked} animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={still ? { opacity: 0, transition: { duration: 0 } } : { ...tucked, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
+        transition={still ? { duration: 0 } : { ...SPRING, delay: 0.04 }}
         className="apple-pane fixed z-[62] rounded-2xl border border-rule bg-raised p-3 shadow-[0_16px_40px_-16px_rgb(0_0_0/0.45)]"
-        style={{ left, width, ...(below ? { top: hole.y + hole.h + GAP } : { bottom: vh - hole.y + GAP }) }}>
+        style={{ left, width, originX: `${caretX}px`, originY: below ? '0px' : '100%', pointerEvents: present ? 'auto' : 'none', ...(below ? { top: hole.y + hole.h + GAP } : { bottom: vh - hole.y + GAP }) }}>
         {/* The caret, pointing at the anchor. */}
         <span aria-hidden="true" className={`absolute size-3 rotate-45 border-rule bg-raised ${below ? '-top-1.5 border-l border-t' : '-bottom-1.5 border-b border-r'}`}
           style={{ left: caretX - 6 }} />
-        {children}
+        {/* Its insides follow the panel in, a beat behind. */}
+        <motion.div initial={still ? false : { opacity: 0, y: below ? 4 : -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: still ? 0 : 0.22, delay: still ? 0 : 0.1 }}>
+          {children}
+        </motion.div>
       </Panel>
     </>,
     document.body,

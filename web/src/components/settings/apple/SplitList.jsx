@@ -11,7 +11,7 @@ import { accountArt } from '../../../lib/cards/account-art';
 /** An account as a little card, the same art the Cards page and Glass People use. */
 export function MiniCard({ account, size = 'md' }) {
   const art = accountArt(account);
-  const box = size === 'lg' ? 'h-[26px] w-10 rounded-[5px]' : 'h-6 w-9 rounded-[4px]';
+  const box = size === 'xl' ? 'h-10 w-16 rounded-md' : size === 'lg' ? 'h-[26px] w-10 rounded-[5px]' : 'h-6 w-9 rounded-[4px]';
   return (
     <span
       className={`relative flex shrink-0 items-end justify-end overflow-hidden p-0.5 shadow-[0_0_0_0.5px_rgb(0_0_0/0.12),0_1px_2px_rgb(0_0_0/0.15)] ${box}`}
@@ -87,7 +87,7 @@ export function ClosedFold({ count, open, onToggle, children }) {
   return (
     <ListSection
       label={`Closed · ${count}`}
-      action={<button type="button" onClick={onToggle} aria-expanded={open} className="rounded-md text-[13px] text-info hover:underline">{open ? 'Hide' : 'Show'}</button>}
+      action={<button type="button" onClick={onToggle} aria-expanded={open} className="hit rounded-md text-[13px] text-info hover:underline">{open ? 'Hide' : 'Show'}</button>}
     >
       {open && <ul>{children}</ul>}
     </ListSection>

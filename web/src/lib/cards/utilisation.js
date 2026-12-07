@@ -29,6 +29,8 @@ export function cardUtilisation(account) {
     availableEstimated: printed == null && manual,
     // A limit the household set (D354), not one a statement printed.
     manual,
+    // The limit from an older statement, when the newest prints none (Zolve's 2026 layout).
+    limitAsOf: line.limit_as_of ?? null,
   };
 }
 
@@ -129,3 +131,63 @@ export function creditMonths(data) {
     cards: m.cards,
   }));
 }
+
+/**
+ * What a month's credit used is made of (owner's request, Nov 16): the cards carrying a 0% balance
+ * transfer (a balance-transfer loan on them running that month, D479) apart from everyday cards and
+ * unused ones. A transfer is planned debt with its own end date; the household's share alone made it
+ * look like spending. Card level: a transfer card's whole statement balance counts as the transfer's.
+ * @param cards  the month's cards (GET /summary/credit), each with its credit_line
+ * @param loans  every loan (closed too): { loan_type, linked_account_id, start_date, deadline_date, effective_balance_cents }
+ * @param month  'YYYY-MM'
+ * @returns { transfers, everyday, unused } each { rows: [[card, u]], used, limit, pct }, and transfers.loans
+ */
+export function creditGroups(cards, loans, month) {
+  const first = `${month}-01`, last = `${month}-31`;
+  // A closed loan only for the months it ran: one closed with no start (merged into another) never.
+  const running = (loans ?? []).filter((l) => l.loan_type === 'balance_transfer' && l.linked_account_id
+    && (l.is_active !== false || l.start_date) && (l.start_date ?? first) <= last && (!l.deadline_date || l.deadline_date >= first));
+  const rows = cards.map((a) => [a, cardUtilisation(a)]).filter(([, u]) => u).sort((x, y) => y[1].pct - x[1].pct);
+  // A card is a transfer card once its statement shows the transfer: a statement that closed the day
+  // before it ($0 on Oct 13, the $40,000 arriving Oct 14) is still that card's everyday figure.
+  const shows = (l, u) => !l.start_date || !u.asOf || l.start_date <= u.asOf;
+  const onCard = new Set(rows.filter(([a, u]) => running.some((l) => l.linked_account_id === a.id && shows(l, u))).map(([a]) => a.id));
+  const group = (list) => {
+    const used = list.reduce((s, [, u]) => s + u.used, 0), limit = list.reduce((s, [, u]) => s + u.limit, 0);
+    return { rows: list, used, limit, pct: limit ? Math.round((100 * used) / limit) : 0 };
+  };
+  const transfers = group(rows.filter(([a]) => onCard.has(a.id)));
+  transfers.loans = running.filter((l) => transfers.rows.some(([a]) => a.id === l.linked_account_id))
+    .sort((x, y) => (x.deadline_date ?? '9').localeCompare(y.deadline_date ?? '9'));
+  const rest = rows.filter(([a]) => !onCard.has(a.id));
+  return { transfers, everyday: group(rest.filter(([, u]) => u.used > 0)), unused: group(rest.filter(([, u]) => u.used === 0)) };
+}
+
+const iso = (d) => d.toISOString().slice(0, 10);
+const READY_DAYS = 3; // a statement can be downloaded a few days after its closing day
+
+/**
+ * Is a card's latest statement in (owner's request, Nov 16)? Not a fixed age: the card's own closing
+ * day says when its last statement closed; a few days on it can be downloaded, and from then the
+ * statement on file should be that one (a day or two either side: banks move the date for weekends).
+ * A card with no closing day learned yet: one cycle (35 days) and a little.
+ * @returns { latest, due } due: the closing date of the statement still to upload, or null
+ */
+export function statementFreshness(asOf, closingDay, today) {
+  if (!asOf) return { latest: false, due: null };
+  const t = new Date(`${today}T00:00:00Z`);
+  const ready = new Date(t.getTime() - READY_DAYS * 86_400_000);
+  if (!closingDay) {
+    const due = new Date(Date.parse(`${asOf}T00:00:00Z`) + 35 * 86_400_000);
+    return due <= ready ? { latest: false, due: iso(due) } : { latest: true, due: null };
+  }
+  // The last closing date at least READY_DAYS ago (the 31st is a short month's last day).
+  const closeIn = (y, m) => new Date(Date.UTC(y, m, Math.min(closingDay, new Date(Date.UTC(y, m + 1, 0)).getUTCDate())));
+  let close = closeIn(ready.getUTCFullYear(), ready.getUTCMonth());
+  if (close > ready) close = closeIn(ready.getUTCFullYear(), ready.getUTCMonth() - 1);
+  const onFile = Date.parse(`${asOf}T00:00:00Z`);
+  return onFile >= close.getTime() - READY_DAYS * 86_400_000 ? { latest: true, due: null } : { latest: false, due: iso(close) };
+}
+
+/** Days from a statement's date to `today` (both 'YYYY-MM-DD'): how old the figures are. */
+export const daysOld = (asOf, today) => (asOf ? Math.round((Date.parse(today) - Date.parse(asOf)) / 86_400_000) : null);

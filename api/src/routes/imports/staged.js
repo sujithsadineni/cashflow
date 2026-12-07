@@ -3,6 +3,7 @@
  * Split out of routes/imports.js (D213); mounted under /api/imports.
  */
 
+import { loadCardNameParts, loadBankNameParts } from '../../matching/paid-card-name.js';
 import { Router } from 'express';
 
 import { recoverMissingRows } from '../../statements/recover-rows.js';
@@ -263,18 +264,36 @@ async function statementContext(batch, rows, proposed) {
   const { rows: [acct] } = batch.account_id ? await query('SELECT account_type, credit_limit_manual_cents FROM account WHERE id = $1', [batch.account_id]) : { rows: [] };
   const card = acct?.account_type === 'CREDIT_CARD';
   const { rows: cards } = !card && ids.length ? await query(
-    `SELECT bp.transaction_id, a.id AS card_id, a.name, a.nickname, a.mask
+    `SELECT bp.transaction_id, a.id AS card_id, a.name, a.nickname, a.mask, a.issuer
        FROM payment_match pm
        JOIN payment_match_part bp ON bp.match_id = pm.id
        JOIN transaction ct ON ct.id = pm.card_transaction_id
        JOIN account a ON a.id = ct.account_id
       WHERE pm.status = 'verified' AND bp.transaction_id = ANY($1)
      UNION
-     SELECT pm.bank_transaction_id, a.id AS card_id, a.name, a.nickname, a.mask
+     SELECT pm.bank_transaction_id, a.id AS card_id, a.name, a.nickname, a.mask, a.issuer
        FROM payment_match pm
        JOIN transaction ct ON ct.id = pm.card_transaction_id
        JOIN account a ON a.id = ct.account_id
       WHERE pm.status = 'verified' AND pm.bank_transaction_id = ANY($1)`, [ids]) : { rows: [] };
+  const cardNames = cards.length ? await loadCardNameParts() : new Map();
+  // A card's side: where each payment row came from, in Transactions' payment_source shape, so the
+  // row is named the same way there and here ("From SoFi Checking", "Card payment · not verified").
+  const { rows: sources } = card && ids.length ? await query(
+    `SELECT pm.card_transaction_id AS transaction_id, pm.status, pm.reason, pm.via,
+            pm.detail->>'person' AS person, pm.detail->>'location' AS location, pm.detail->>'label' AS label,
+            pm.detail->>'named_issuer' AS named_issuer,
+            CASE WHEN ba.id IS NULL THEN NULL ELSE json_build_object('account_id', ba.id, 'account_name', ba.name,
+              'account_type', ba.account_type, 'issuer', ba.issuer, 'mask', ba.mask) END AS bank,
+            CASE WHEN la.id IS NULL THEN NULL ELSE json_build_object('account_id', la.id, 'account_name', la.name,
+              'account_type', la.account_type, 'issuer', la.issuer, 'mask', la.mask) END AS likely
+       FROM payment_match pm
+       LEFT JOIN transaction bt ON bt.id = pm.bank_transaction_id
+       LEFT JOIN account ba ON ba.id = bt.account_id
+       LEFT JOIN account la ON la.id = (pm.detail->>'likely_account_id')::int
+      WHERE pm.card_transaction_id = ANY($1)`, [ids]) : { rows: [] };
+  const bankNames = sources.some((x) => x.bank || x.likely) ? await loadBankNameParts() : new Map();
+  for (const x of sources) for (const side of ['bank', 'likely']) if (x[side]) x[side].name_parts = bankNames.get(x[side].account_id) ?? null;
   // What each payment went against (D394): the card's newest statement closed by the payment's
   // day, its balance and minimum, and what earlier verified payments since its close already paid.
   const rowByTxn = new Map(rows.map((r) => [r.transaction_id, r]));
@@ -306,20 +325,24 @@ async function statementContext(batch, rows, proposed) {
     address_changed: Boolean(previous?.mailing_address && own?.mailing_address
       && previous.mailing_address.replace(/\s+/g, ' ').trim().toUpperCase() !== own.mailing_address.replace(/\s+/g, ' ').trim().toUpperCase()),
     previous: previous ? { period_end: previous.period_end, credit_limit_cents: num(previous.credit_limit_cents), apr_purchase_bps: previous.apr_purchase_bps, total_spend_cents: num(previous.total_spend_cents) } : null,
+    payment_sources: sources.map(({ transaction_id, ...source }) => ({ row_id: rowOf.get(transaction_id), source })),
     payments: paid.map((p) => ({ row_id: rowOf.get(p.transaction_id), account: { name: p.name, mask: p.mask, issuer: p.issuer, account_type: p.account_type } })),
     // A card's payment rows no bank row has been matched to yet (pending ones can't be, until they're
     // saved). Only a card's: on a bank account those rows are the payments to the cards, matched below.
     unmatched_payments: card ? rows.filter((r) => r.txn_type === 'payment' && r.review_status !== 'REJECTED'
       && !paid.some((p) => p.transaction_id === r.transaction_id)).map((r) => r.id) : [],
     paid_cards: cards.map((c, i) => ({
-      row_id: rowOf.get(c.transaction_id), account: { name: c.nickname ?? c.name, mask: c.mask },
+      row_id: rowOf.get(c.transaction_id),
+      // name_parts: what the row is called once verified, the card apart from the others at its bank.
+      account: { id: c.card_id, name: c.nickname ?? c.name, mask: c.mask, issuer: c.issuer, name_parts: cardNames.get(c.card_id) ?? null },
       paid_cents: -num(rowByTxn.get(c.transaction_id)?.amount_cents ?? 0), statement: against[i],
     })),
     // A bank account's card payments no card row has been matched to yet (D392): each gets its
     // own ❗ note until a card statement verifies it, then it's one of paid_cards above. Which rows
     // are card payments is the matcher's own rule (payment-match-run.js): a loan payment isn't one.
     unverified_card_payments: !card ? rows.filter((r) => r.review_status !== 'REJECTED'
-      && (r.category_name === 'Card Payment' || (r.txn_type === 'payment' && (r.category_name ?? '') !== 'Loan'))
+      // A row still pending has no category yet, only its suggestion: a loan draft there is a Loan too.
+      && ((r.category_name ?? r.suggested_category) === 'Card Payment' || (r.txn_type === 'payment' && (r.category_name ?? r.suggested_category ?? '') !== 'Loan'))
       && !cards.some((c) => c.transaction_id === r.transaction_id)).map((r) => ({ row_id: r.id, name: r.merchant ?? r.description, paid_cents: -num(r.amount_cents) })) : [],
     proposed,
   };

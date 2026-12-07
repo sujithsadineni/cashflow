@@ -18,7 +18,7 @@ import { GlassWelcome } from './GlassWelcome';
  * Sequence: the wordmark drops in large from above, then the subtitle
  * splits into two halves that slide in from opposite sides and meet
  * in the middle — the motion literally acts out "all accounts at one
- * place." Four medium feature cards (Income/Debt/Loans/Savings) each
+ * place." Four medium feature cards (Income/Spending/Loans/Savings) each
  * join in from a different edge — left, right, top, bottom — with a
  * strip of real merchant logos across the bottom of each. A recurring-
  * detection banner follows, then the one button, last, with a little
@@ -35,33 +35,27 @@ const Icon = ({ children, size = 18 }) => (
 
 const CARDS = [
   {
-    key: 'income', label: 'Income', tone: 'earn', fx: -70, fy: 0,
-    body: 'Every paycheck and deposit, credited the month it landed.',
+    key: 'income', label: 'Income', fx: -70, fy: 0,
+    body: 'Every paycheck and deposit, credited the month it landed',
     merchants: ['Chase', 'Apple', 'Google', 'Venmo'],
   },
   {
-    key: 'debt', label: 'Debt', tone: 'spend', fx: 70, fy: 0,
-    body: 'What you spent, by card and by category.',
+    key: 'spending', label: 'Spending', fx: 70, fy: 0,
+    body: 'What you spent, by card and by category',
     merchants: ['Amazon', 'Target', 'Costco', 'Walmart'],
   },
   {
-    key: 'loans', label: 'Loans', tone: 'accent2', fx: 0, fy: -60,
-    body: 'Balance and payoff date — a car loan, a balance transfer.',
+    key: 'loans', label: 'Loans', fx: 0, fy: -60,
+    body: 'Balance and payoff date — a car loan, a balance transfer',
     merchants: ['Tesla', 'Chase', 'Delta', 'Bank Of America'],
   },
   {
-    key: 'savings', label: 'Savings', tone: 'info', fx: 0, fy: 60,
-    body: 'What is actually left over, tagged explicitly, not guessed.',
+    key: 'savings', label: 'Savings', fx: 0, fy: 60,
+    body: 'What is actually left over, tagged explicitly, not guessed',
     merchants: ['Bank Of America', 'Chase', 'Apple', 'Paypal'],
   },
 ];
 
-const TONE_CLASSES = {
-  earn: { bar: 'bg-earn', text: 'text-earn' },
-  spend: { bar: 'bg-spend', text: 'text-spend' },
-  accent2: { bar: 'bg-accent2', text: 'text-accent2' },
-  info: { bar: 'bg-info', text: 'text-info' },
-};
 
 // The sequence, timed as one script rather than hand-tuned per
 // element: wordmark -> subtitle halves -> four cards (staggered) ->
@@ -119,8 +113,7 @@ function SoundToggle({ on, onToggle }) {
   );
 }
 
-function FeatureCard({ label, tone, fx, fy, body, merchants, delay, soundOn, blip }) {
-  const { bar, text } = TONE_CLASSES[tone];
+function FeatureCard({ label, fx, fy, body, merchants, delay, soundOn, blip }) {
   // Pan follows which edge the card actually enters from; a top/bottom
   // card has no left-right motion to echo, so it stays centered.
   const pan = fx < 0 ? -0.7 : fx > 0 ? 0.7 : 0;
@@ -132,8 +125,8 @@ function FeatureCard({ label, tone, fx, fy, body, merchants, delay, soundOn, bli
       onAnimationStart={() => soundOn && blip(freq, 0.08, pan)}
       onMouseEnter={() => soundOn && blip(760, 0.05)}
     >
-      <div className={`h-1 w-8 rounded-full ${bar}`} />
-      <p className={`mt-2.5 text-sm font-medium ${text}`}>{label}</p>
+      {/* Ink heading, no colour bar (D492): the merchants' logos below carry the colour. */}
+      <p className="text-sm font-medium text-ink">{label}</p>
       <p className="mt-1 text-xs text-muted">{body}</p>
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3">
         {merchants.map((m) => (
@@ -164,7 +157,7 @@ function ClassicWelcome({ hasData, loaded }) {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-raised px-6 py-16">
+    <div className="relative min-h-screen overflow-hidden bg-paper px-6 py-16">
       <SoundToggle on={soundOn} onToggle={() => setSoundOn((v) => !v)} />
 
       <div className="mx-auto flex w-full max-w-3xl flex-col items-center text-center">
@@ -188,7 +181,7 @@ function ClassicWelcome({ hasData, loaded }) {
             style={{ '--fx': '60px', animationDelay: `${SUBTITLE_DELAY}ms` }}
             onAnimationStart={() => soundOn && blip(660, 0.09, 0.8)}
           >
-            at one place.
+            in one place
           </span>
         </p>
 
@@ -207,7 +200,7 @@ function ClassicWelcome({ hasData, loaded }) {
           </div>
           <div>
             <p className="text-sm font-medium text-ink">Recurring, detected automatically</p>
-            <p className="text-xs text-muted">Subscriptions and bills, found in your history — not entered by hand.</p>
+            <p className="text-xs text-muted">Subscriptions and bills, found in your history — not entered by hand</p>
           </div>
         </div>
 

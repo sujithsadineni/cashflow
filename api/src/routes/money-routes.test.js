@@ -307,6 +307,25 @@ test('transactions list: out and in totals, and per month, over every matching r
   assert.deepEqual(body.months['2026-09'], { count: 1, out_cents: 0, in_cents: 700 });
 });
 
+test('transactions list sorts by a header (D440): allow-listed column and direction, ties newest first', { skip }, async () => {
+  const { card } = await fixtures();
+  await query(
+    `INSERT INTO transaction (account_id, posted_date, description, merchant, amount_cents, txn_type, dedupe_hash) VALUES
+       ($1, '2026-08-03', 'SORTME A', 'banana', -1000, 'purchase', 'h-sort-1'),
+       ($1, '2026-08-20', 'SORTME B', 'Apple', -2500, 'purchase', 'h-sort-2'),
+       ($1, '2026-09-02', 'SORTME C', NULL, 700, 'refund', 'h-sort-3'),
+       ($1, '2026-09-05', 'SORTME D', 'apple', -2500, 'purchase', 'h-sort-4')`, [card.id]);
+  const list = async (qs) => (await (await fetch(`${base}/transactions?q=SORTME&${qs}`)).json()).rows.map((r) => r.description.slice(-1)).join('');
+  assert.equal(await list(''), 'DCBA', 'newest first by default');
+  assert.equal(await list('sort=date&dir=asc'), 'ABCD');
+  assert.equal(await list('sort=amount&dir=desc'), 'DBAC', 'largest first, in or out; a tie goes newest first');
+  assert.equal(await list('sort=amount&dir=asc'), 'CADB', 'smallest first; the tie still newest first');
+  assert.equal(await list('sort=merchant&dir=asc'), 'DBAC', 'case ignored; no merchant sorts by its line');
+  assert.equal(await list('sort=merchant&dir=desc'), 'CADB', 'reversed, and a tie still newest first');
+  assert.equal((await fetch(`${base}/transactions?sort=t.id;drop`)).status, 400);
+  assert.equal((await fetch(`${base}/transactions?dir=sideways`)).status, 400);
+});
+
 test("a re-check leaves an audit finding pending, but retires a rule's finding it no longer makes", { skip }, async () => {
   const { bank } = await fixtures();
   const t = await one(`INSERT INTO transaction (account_id, posted_date, description, amount_cents, txn_type, dedupe_hash)
@@ -1400,10 +1419,18 @@ test('a bank statement\'s card payments: the cards verified ones paid, and the o
     await query(`INSERT INTO staged_transaction (import_batch_id, posted_date, description, merchant, amount_cents, txn_type, transaction_id, review_status)
                  SELECT $1, posted_date, description, CASE WHEN id = $3 THEN 'Barclaycard' END, amount_cents, txn_type, id, 'APPROVED' FROM transaction WHERE id = $2`, [batch.id, t.id, waiting.id]);
   }
+  // A loan draft still pending has only its suggested category: not a card payment either.
+  await query(`INSERT INTO staged_transaction (import_batch_id, posted_date, description, amount_cents, txn_type, suggested_category, review_status)
+               VALUES ($1, '2033-04-20', 'WELLS FARGO AUTO DRAFT', -30000, 'payment', 'Loan', 'PENDING')`, [batch.id]);
   const { rows, context } = await (await fetch(`${base}/imports/${batch.id}/staged`)).json();
   const rowOf = (tid) => rows.find((r) => r.transaction_id === tid).id;
-  assert.deepEqual(context.paid_cards, [{
-    row_id: rowOf(paid.id), account: { name: 'Test Card', mask: '1111' }, paid_cents: 5000,
+  // What the row is called (paid-card-name.js): the other tests' cards at Barclays decide its parts, so only its brand here.
+  const [{ account: { id: _id, issuer, name_parts, ...account } }] = context.paid_cards;
+  assert.deepEqual(account, { name: 'Test Card', mask: '1111' });
+  assert.equal(issuer, 'Barclays');
+  assert.equal(name_parts.brand, 'Barclaycard');
+  assert.deepEqual(context.paid_cards.map(({ account: _a, ...p }) => p), [{
+    row_id: rowOf(paid.id), paid_cents: 5000,
     statement: { period_end: '2033-03-27', balance_cents: 5000, minimum_cents: 2500, paid_before_cents: 0, next_period_end: '2033-04-27' },
   }]);
   assert.deepEqual(context.unverified_card_payments, [{ row_id: rowOf(waiting.id), name: 'Barclaycard', paid_cents: 2500 }], 'a loan payment is no card\'s, so never waits to be verified');
@@ -1461,4 +1488,26 @@ test('Where it\'s going (D373): a month, the year so far and one person, with re
   assert.deepEqual(rows.map((r) => [r.posted_date, r.amount_cents]), [['2041-09-03', 500], ['2041-09-02', -2500]]);
   assert.equal((await fetch(`${base}/summary/where?month=2041-13`)).status, 400);
   assert.equal((await fetch(`${base}/summary/where/transactions?month=2041-09`)).status, 400, 'a category is required');
+});
+
+test("a statement's balance transfer is tracked as a loan at once, once, unless dismissed (D479)", { skip }, async () => {
+  const { trackBalanceTransfers } = await import('./loans.js');
+  const { card, person } = await fixtures();
+  const other = await one(`INSERT INTO account (person_id, name, account_type, issuer, mask) VALUES ($1, 'Other Card', 'CREDIT_CARD', 'Bank of America', '3333') RETURNING id`, [person.id]);
+  const promo = async (account, end) => {
+    const st = await one(`INSERT INTO statement (account_id, period_start, period_end) VALUES ($1, CURRENT_DATE - 30, CURRENT_DATE - 1) RETURNING id`, [account]);
+    await query(`INSERT INTO statement_promo (statement_id, kind, label, apr_bps, standard_apr_bps, end_date, balance_subject_cents)
+      VALUES ($1, 'balance_transfer', 'Balance transfer to your bank (direct deposit)', 0, 2849, $2, 500000)`, [st.id, end]);
+  };
+  await promo(card.id, '2099-11-13');
+  await promo(other.id, '2099-12-13');
+  await post(`/loans/suggestions/${other.id}:2099-12-13/dismiss`); // "Not a loan"
+  const added = await trackBalanceTransfers();
+  const mine = added.filter((l) => l.name === 'Test Card balance transfer');
+  assert.equal(mine.length, 1, 'the card\'s transfer is tracked');
+  assert.ok(!added.some((l) => l.name === 'Other Card balance transfer'), 'a dismissed one never is');
+  const loan = await one('SELECT loan_type, linked_account_id, deadline_date::text AS end FROM loan WHERE id = $1', [mine[0].id]);
+  assert.deepEqual(loan, { loan_type: 'balance_transfer', linked_account_id: card.id, end: '2099-11-13' });
+  assert.equal((await trackBalanceTransfers(card.id)).length, 0, 'not twice');
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action = 'loan.auto_added' AND entity_id = $1`, [mine[0].id]), 'audited');
 });

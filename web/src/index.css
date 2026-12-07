@@ -100,6 +100,9 @@ html {
   background: var(--color-paper);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
+  /* A short page has no scrollbar, so the layout was 8px wider there and jumped between Settings
+     panes (D428). The scrollbar's room is always kept. */
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -576,8 +579,12 @@ body {
 :root[data-design="glass"] .btn-primary { background-color: var(--color-info); color: #FFFFFF; box-shadow: 0 1px 2px rgb(0 113 227 / 0.25); }
 :root[data-design="glass"] .btn-primary:hover:not(:disabled) { background-color: var(--g-primary-hover); }
 :root[data-design="glass"] .btn-primary:disabled { background-color: rgb(120 120 128 / 0.2); color: rgb(60 60 67 / 0.35); box-shadow: none; }
+/* Dark had the light label colour: near-black text on a dark fill ("Read it, free", D428). */
+:root[data-design="glass"][data-theme="dark"] .btn-primary:disabled { background-color: rgb(120 120 128 / 0.32); color: rgb(235 235 245 / 0.38); }
 :root[data-design="glass"] .btn-quiet { background-color: var(--g-solid); border-color: var(--g-hairline); color: var(--color-info); }
 :root[data-design="glass"] .btn-quiet:hover:not(:disabled) { background-color: var(--g-solid-hover); }
+/* Disabled reads as disabled (D433): "Approve all" while a statement is still being read. */
+:root[data-design="glass"] .btn-quiet:disabled { color: var(--color-faint); }
 
 /* Glass next steps 2 (D233): Apple's large title. Every page opens with the
    same 34px-bold heading, tight leading and negative tracking, whatever size
@@ -878,24 +885,40 @@ body {
   :root[data-design="glass"] .gs-switch { box-shadow: inset 0 0 0 1px var(--color-rule-str); }
 }
 
-/* Glass table headers (D250): Apple's list-view header (Numbers, Finder)
-   instead of a header row dressed exactly like the rows under it. A faint
-   blue-grey bar that no zebra row or month band shares, semibold labels,
-   and a firmer line where the data starts. Kept on the cells too, so a
-   sticky header keeps its colour while rows scroll under it. */
+/* Glass table headers (D250, brightened D441 at the owner's ask): Apple's
+   list-view header, in the system colours: a blue → indigo → purple sweep
+   that no zebra row or month band shares, semibold labels, and a firmer line
+   where the data starts. The row paints the sweep once across it (a sticky
+   header keeps it while rows scroll under). */
 :root[data-design="glass"] {
-  --table-head-bg: color-mix(in srgb, var(--color-info) 7%, #F5F6F8);
-  --table-head-ink: #3C4A5C;
-  --table-head-rule: rgb(60 80 110 / 0.18);
+  --table-head-bg: color-mix(in srgb, #5856D6 18%, #F7F8FF);
+  --table-head-sweep: linear-gradient(90deg,
+    color-mix(in srgb, #007AFF 24%, #F7F9FF),
+    color-mix(in srgb, #5856D6 22%, #F7F8FF) 55%,
+    color-mix(in srgb, #AF52DE 22%, #FBF7FF));
+  --table-head-ink: #12235A;
+  --table-head-rule: rgb(88 86 214 / 0.35);
+  --table-head-chip: rgb(255 255 255 / 0.6);
 }
 :root[data-design="glass"][data-theme="dark"] {
-  --table-head-bg: color-mix(in srgb, var(--color-info) 14%, #1C1C1E);
-  --table-head-ink: #B4C2D6;
-  --table-head-rule: rgb(160 190 230 / 0.16);
+  --table-head-bg: color-mix(in srgb, #5E5CE6 40%, #1C1C1E);
+  --table-head-sweep: linear-gradient(90deg,
+    color-mix(in srgb, #0A84FF 46%, #1C1C1E),
+    color-mix(in srgb, #5E5CE6 44%, #1C1C1E) 55%,
+    color-mix(in srgb, #BF5AF2 40%, #1C1C1E));
+  --table-head-ink: #F4F6FF;
+  --table-head-rule: rgb(191 90 242 / 0.45);
+  --table-head-chip: rgb(255 255 255 / 0.18);
 }
-:root[data-design="glass"] .table-head,
-:root[data-design="glass"] .table-head > th {
+/* The sweep is the row's, once across it; the cells stay clear. (Each cell painting it with
+   background-attachment: fixed restarted it in every cell whenever an ancestor was moving,
+   as the statement reveal's is: Chrome drops `fixed` under a transform.) */
+:root[data-design="glass"] .table-head {
   background-color: var(--table-head-bg);
+  background-image: var(--table-head-sweep);
+}
+:root[data-design="glass"] .table-head > th {
+  background: transparent;
 }
 :root[data-design="glass"] .table-head {
   border-bottom: 1px solid var(--table-head-rule);
@@ -909,9 +932,21 @@ body {
   padding-top: 0.625rem;
   padding-bottom: 0.625rem;
 }
+/* What sits in a header (D440: sort and filter): the header's own ink, a soft
+   white chip on hover or while set, never the accent blue it would vanish into. */
+:root[data-design="glass"] .table-head > th button { color: var(--table-head-ink); }
+:root[data-design="glass"] .table-head > th button[aria-haspopup] { opacity: 0.6; }
+:root[data-design="glass"] .table-head > th button[aria-haspopup]:is(:hover, [data-open], [data-set]) {
+  opacity: 1;
+  background-color: var(--table-head-chip);
+}
 @media (prefers-contrast: more) {
-  :root[data-design="glass"] { --table-head-ink: #1D2A3A; --table-head-rule: rgb(0 0 0 / 0.5); }
-  :root[data-design="glass"][data-theme="dark"] { --table-head-ink: #E4ECF7; --table-head-rule: rgb(255 255 255 / 0.5); }
+  :root[data-design="glass"] { --table-head-ink: #0A1640; --table-head-rule: rgb(0 0 0 / 0.5); }
+  :root[data-design="glass"][data-theme="dark"] { --table-head-ink: #FFFFFF; --table-head-rule: rgb(255 255 255 / 0.5); }
+}
+/* Reduce Transparency asks for plain surfaces: one solid colour, no sweep. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-design="glass"] .table-head > th { background-image: none; }
 }
 
 /* ============================================================
@@ -1265,3 +1300,21 @@ body {
 @media (prefers-reduced-motion: reduce) {
   :root[data-design] .skeleton { animation: none; background-image: none; }
 }
+
+/*
+ * A bigger hit area than the thing drawn (D462, Fitts's law): an invisible ring 8px round a small
+ * control catches the click, so a 20px "Show", a 22px header or a 6px dot is at least ~36px to hit.
+ * Looks exactly the same. Not for form fields (they can't hold ::after); wrap those in a label.
+ */
+.hit { position: relative; }
+.hit::after { content: ''; position: absolute; inset: -8px; }
+.hit-dot::after { inset: -7px -4px; }
+
+/* The Map's pin card (D462), in the app's colours, light and dark. */
+.cf-popup .maplibregl-popup-content { background: var(--color-raised); color: var(--color-ink); border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.35); border: 1px solid var(--color-rule); font: inherit; }
+.cf-popup .maplibregl-popup-tip { border-top-color: var(--color-raised); }
+.cf-popup-kind { font-size: 11px; color: var(--color-muted); }
+.cf-popup-name { font-size: 14px; font-weight: 600; line-height: 1.25; }
+.cf-popup-sub { margin-top: 2px; font-size: 12px; color: var(--color-muted); }
+.cf-popup-btn { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--color-info); }
+.cf-popup-btn:hover { text-decoration: underline; }

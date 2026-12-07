@@ -59,3 +59,13 @@ test('a minimum phase can run from this month to the month before 0% ends (D309)
   assert.deepEqual([months[0], months.at(-1)], [{ value: '2026-10-01', label: 'Oct 2026' }, { value: '2027-09-01', label: 'Sep 2027' }]);
   assert.equal(monthWords('2027-06-01'), 'Jun 2027');
 });
+
+test('interest on the transfer: none in pine with the days looked at, or what was charged (D480)', async () => {
+  const { transferInterestLine } = await import('./balance-transfer.js');
+  const none = transferInterestLine({ transfer_interest: { cents: 0, from: '2026-09-08', through: '2099-01-01', charges: [] } });
+  assert.deepEqual(none, { text: 'None · Sep 8, 2026 – today', tone: 'earn', cents: 0 });
+  const some = transferInterestLine({ transfer_interest: { cents: 1999, from: '2025-09-08', through: '2026-01-13', charges: [{ posted_date: '2026-10-05' }] } });
+  assert.equal(some.tone, 'spend');
+  assert.equal(some.text, '1 charge, latest Oct 5, 2026 · Sep 8, 2025 – Jan 13, 2026');
+  assert.equal(transferInterestLine({}), null);
+});

@@ -88,6 +88,13 @@ export function balanceTransferStatus({ loan, statements: allStatements = [], pr
   const endDate = promo?.end_date ?? loan.deadline_date ?? null;
   const endSource = promo ? 'statement' : loan.deadline_date ? 'manual' : null;
 
+  // Interest on the transfer itself (D480), from its start to the promo's end: not on purchases
+  // (BofA names each: "INTEREST CHARGED ON PURCHASES" is the card's spending, not this debt). A card
+  // that doesn't name it counts here, so a charge is never missed. Zero lines ($0.00) aren't charges.
+  const promoInterest = rows.filter((t) => inRange(t) && (!endDate || t.posted_date <= endDate)
+    && t.txn_type === 'interest' && t.amount_cents < 0 && !/ON PURCHASES/i.test(t.description ?? ''));
+  const checkedThrough = [endDate, today].filter(Boolean).sort()[0] ?? today;
+
   const balance = loan.effective_balance_cents ?? latest?.closing_balance_cents ?? null;
   const daysLeft = endDate ? Math.round((utc(endDate) - utc(today)) / DAY) : null;
   const monthsLeft = endDate ? paymentMonthsLeft(endDate, today) : null;
@@ -150,6 +157,9 @@ export function balanceTransferStatus({ loan, statements: allStatements = [], pr
     fees_cents: fees,
     paid_cents: paid,
     interest_cents: interest,
+    // What this transfer itself was charged in interest, and over which days it was looked for (D480).
+    transfer_interest: { cents: sum(promoInterest), from: since, through: since ? checkedThrough : null,
+      charges: promoInterest.map((t) => ({ id: t.id, posted_date: t.posted_date, description: t.description, cents: Math.abs(t.amount_cents) })) },
     balance_cents: balance,
     balance_as_of: latest?.period_end ?? null,
     end_date: endDate,

@@ -152,6 +152,21 @@ test('monthView (D364): a variable bill paid in two parts counts whole', () => {
   assert.equal(v.paid_cents, -4000);
 });
 
+test('a bill paid by hand: an early payment pays the next cycle, not nothing (Georgia Power, due the 20th)', () => {
+  const gp = bill({ cadence: 'MONTHLY', expected_amount_cents: -20000, amount_varies: true, match_amount_min_cents: -50000, match_amount_max_cents: 0, match_days_of_month: [20] });
+  const ch = [['2026-07-06', -20000], ['2026-07-31', -40000], ['2026-09-08', -2556], ['2026-10-12', -23750], ['2026-11-01', -15572]]
+    .map(([d, a], i) => ({ id: i + 1, posted_date: d, amount_cents: a }));
+  const nov = monthView(gp, ch, '2026-11', '2026-11-12');
+  assert.deepEqual(nov.occurrences.map((o) => [o.date, o.state, o.charge?.date]), [['2026-11-20', 'paid', '2026-11-01']]);
+  assert.equal(monthView(gp, ch, '2026-10', '2026-11-12').occurrences[0].charge.date, '2026-10-12');
+  assert.equal(monthView(gp, ch, '2026-08', '2026-11-12').status, 'paid', 'Jul 31 paid August early');
+  const st = billStatus(gp, ch, '2026-11-12');
+  assert.equal(st.next_date, '2026-12-20');
+  assert.deepEqual(st.history.slice(-4).map((h) => h.paid), [true, true, true, true]);
+  // Paid late: Oct 30 for the Oct 20 bill still pays October.
+  assert.equal(monthView(gp, [ch[2], { id: 9, posted_date: '2026-10-30', amount_cents: -9000 }], '2026-10', '2026-11-12').occurrences[0].charge.date, '2026-10-30');
+});
+
 test('matchBill (D365): a membership is charged on its day, once a cycle; tickets at the same counter are not it', () => {
   const club = bill({ id: 9, match_name_contains: 'Cinema', expected_amount_cents: -1286, match_days_of_month: [21] });
   assert.equal(matchBill(c('Cinema', '2026-03-21', -1286), [club], new Map())?.id, 9);

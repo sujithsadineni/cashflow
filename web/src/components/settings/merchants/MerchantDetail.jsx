@@ -135,7 +135,7 @@ export function MerchantDetail({ merchant, icon, merchants, editing, still, onEd
             onPick={onPickIcon}
             trigger={(props) => (
               <button type="button" {...props} className="flex min-h-11 w-full items-center justify-center px-4 text-[15px] text-info transition-colors hover:bg-band active:bg-band">
-                Choose Logo…
+                Choose logo…
               </button>
             )}
           />

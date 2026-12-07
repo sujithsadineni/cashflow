@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCardDates } from '../statements/card-dates-run.js';
+import { loadCardDates, loadClosingDays } from '../statements/card-dates-run.js';
 
 import { Router } from 'express';
 import multer from 'multer';
@@ -136,6 +136,8 @@ accountsRouter.get('/', async (req, res, next) => {
 
     // A card's dates (D270): what its statements suggest, and where its newest bill stands.
     const dates = await loadCardDates();
+    // A bank or savings account's usual closing day, from its statements too.
+    for (const [id, d] of await loadClosingDays()) dates.set(id, d);
     // Its cards over time (D275): reissues and upgrades, read off its statements.
     const { rows: printed } = await query(
       `SELECT account_id, to_char(period_end, 'YYYY-MM-DD') AS period_end, card_mask, product_name
@@ -170,7 +172,7 @@ accountsRouter.get('/', async (req, res, next) => {
     );
     res.json(rows.map((a) => ({
       ...a,
-      ...(dates.has(a.id) ? { date_suggestion: dates.get(a.id).suggestion, payment_due: dates.get(a.id).due } : {}),
+      ...(dates.has(a.id) ? { date_suggestion: dates.get(a.id).suggestion, ...(dates.get(a.id).due ? { payment_due: dates.get(a.id).due } : {}) } : {}),
       card_history: cards(a.id),
       members: members.filter((m) => m.account_id === a.id).map(({ account_id: _a, ...m }) => m),
       credit_line: lineOf(a),

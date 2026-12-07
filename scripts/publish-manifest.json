@@ -25,12 +25,15 @@
   "exclude": [
     "web/dist/**",
     "**/household/**",
-    "**/node_modules/**"
+    "**/node_modules/**",
+    "api/src/places/us-places.json",
+    "api/src/places/us-zips.json"
   ],
   "allow": [
     "github.com/sujithsadineni",
     "sujithsadineni.github.io",
     "linkedin.com/in/sujith-sadineni-508322209"
   ],
-  "_comment_globs": "`**` does not match dot-files or dot-folders (.github, .gitignore) \u2014 list those explicitly."
+  "_comment_globs": "`**` does not match dot-files or dot-folders (.github, .gitignore) — list those explicitly.",
+  "_comment_census": "The Census town and ZIP lists (D446) are every US place, so they hold the household's towns too and fail the blocklist; they stay private. Before publishing, generate them in the public build (api/scripts/data/build-us-places.py) or publish them through an allow rule."
 }

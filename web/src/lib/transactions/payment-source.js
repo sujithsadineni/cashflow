@@ -1,4 +1,5 @@
 import { TRANSFER_MARK, transferName } from './transfer-link.js';
+import { shortPersonName } from '../../api.js';
 
 /**
  * Words for where a card payment came from (D199). The API sends each
@@ -32,34 +33,48 @@ export function bankLabel(acct) {
   return acct.accounts_at_bank > 1 && acct.mask ? `${name} ···${acct.mask}` : name;
 }
 
-const KIND = { CHECKING: 'checking', SAVINGS: 'savings' };
-
-/** "SoFi checking", or "Bank of America checking ···5508" when there's more than one account there. */
-const accountWords = (b) =>
-  `${b.issuer || b.account_name}${KIND[b.account_type] ? ` ${KIND[b.account_type]}` : ''}${b.accounts_at_bank > 1 && b.mask ? ` ···${b.mask}` : ''}`;
+const KIND = { CHECKING: 'Checking', SAVINGS: 'Savings' };
 
 /**
- * The table's name for a card payment whose source is known, in the
- * household's chosen friendly style (D199, D200):
- *   bank       "Paid by SoFi checking"
- *   person     "Paid by Alex"
+ * The bank account that paid, in words, from the API's name_parts (paid-card-name.js
+ * bankNameParts): "SoFi Checking", "Bank of America Checking · Alex's", "Chase Checking ···5212".
+ * Without parts (an older API), "SoFi Checking", with ···mask when the bank has more than one.
+ */
+export function bankAccountLabel(b) {
+  if (!b) return null;
+  const parts = b.name_parts;
+  if (parts?.brand) {
+    const owner = parts.owner && shortPersonName(parts.owner.name, parts.owner.nickname);
+    return [parts.brand, owner && `${owner}'s`].filter(Boolean).join(' · ') + (parts.mask ? ` ···${parts.mask}` : '');
+  }
+  return `${b.issuer || b.account_name}${KIND[b.account_type] ? ` ${KIND[b.account_type]}` : ''}${b.accounts_at_bank > 1 && b.mask ? ` ···${b.mask}` : ''}`;
+}
+
+/** What a card's payment row says when nothing has verified where it came from (D425). */
+export const UNVERIFIED_NAME = 'Card payment · not verified';
+
+/**
+ * The name a card's payment row shows, from where it came from (D199, D200, D425):
+ *   bank       "From SoFi Checking"            ✓  the bank row was found
+ *   statement  "From Chase · not verified"     ◯✓ the card's line names the bank; no bank row yet
+ *   unverified "Card payment · not verified"   !  nothing found
+ *   person     "Paid by Alex"                  ✓  a Zelle back to them
  *   cash       "Paid in cash at an ATM · Riverton, NC"
  *   outside    "Paid from Robinhood" (set by hand)
- *   statement  "Paid by Bank of America checking ···5504" — named by the
- *              card's own line, its bank statement not uploaded yet
- * null when the source isn't known.
+ * null without a source (not a card payment).
  */
 export function paymentName(src) {
-  if (!src || src.status === 'unverified') return null;
+  if (!src) return null;
+  if (src.status === 'unverified') return UNVERIFIED_NAME;
   if (src.status === 'named') {
-    if (src.likely) return `Paid by ${accountWords(src.likely)}`;
-    return src.named_issuer ? `Paid by ${src.named_issuer}` : null;
+    const from = src.likely ? bankAccountLabel(src.likely) : src.named_issuer;
+    return from ? `From ${from} · not verified` : UNVERIFIED_NAME;
   }
   switch (src.via) {
     case 'person': return src.person ? `Paid by ${src.person}` : null;
     case 'cash': return src.location ? `Paid in cash at an ATM · ${src.location}` : 'Paid in cash';
     case 'outside': return src.label ? `Paid from ${src.label}` : null;
-    default: return src.bank ? `Paid by ${accountWords(src.bank)}` : null;
+    default: return src.bank ? `From ${bankAccountLabel(src.bank)}` : null;
   }
 }
 
@@ -69,9 +84,23 @@ export function paymentName(src) {
  * Cash Rewards" / "Alex paid your Customized Cash Rewards" on a Zelle
  * linked to a payment she made. ···mask only if two cards share the name.
  */
+/**
+ * The card a bank row paid, in words, from the API's name_parts (paid-card-name.js):
+ * "Apple Card", "Barclaycard · Galaxy", "Bank of America · Visa · Alex's".
+ * The owner is masked in privacy mode. null without parts.
+ */
+export function paidCardLabel(parts) {
+  if (!parts?.brand) return null;
+  const owner = parts.owner && shortPersonName(parts.owner.name, parts.owner.nickname);
+  return [parts.brand, parts.card, owner && `${owner}'s`].filter(Boolean).join(' · ');
+}
+
 export function targetName(target) {
   if (target?.status !== 'verified' || !target.card) return null;
   const c = target.card;
+  const named = paidCardLabel(c.name_parts);
+  // A bank row is named for the card it paid; Zelle keeps its sentence, the person being the point.
+  if (named && target.via !== 'person') return named;
   const card = `${c.account_name}${c.accounts_with_name > 1 && c.mask ? ` ···${c.mask}` : ''}`;
   // A link, not a claim of repayment (D217): money to that person may also be a loan.
   return target.via === 'person' && target.person ? `${target.person} paid your ${card}` : `Paid off your ${card}`;
@@ -87,7 +116,8 @@ export function linkedDisplay(t) {
   const src = t.payment_source;
   const name = paymentName(src);
   if (name) {
-    const logo = src.via === 'bank' && src.bank ? src.bank.issuer : src.status === 'named' ? src.likely?.issuer ?? src.named_issuer : null;
+    // Not verified: the card-payment glyph, never a bank's logo it may not have come from.
+    const logo = src.status === 'unverified' ? null : src.via === 'bank' && src.bank ? src.bank.issuer : src.status === 'named' ? src.likely?.issuer ?? src.named_issuer : null;
     return { name, logo, zelle: src.via === 'person', link: src };
   }
   const target = targetName(t.payment_target);
@@ -106,8 +136,12 @@ export function rowMark(t) {
   if (linked) return linked.link ? { source: linked.link } : null;
   if (t.payment_source) return { source: t.payment_source };
   if (t.transfer_link) return { source: TRANSFER_MARK, title: transferName(t.transfer_link) };
+  // A bank's card payment no card statement has verified yet (its card's statement not uploaded, or no match).
+  if (t.card_payment_unmatched) return { source: { status: 'unverified' }, title: UNMATCHED_TITLE };
   return null;
 }
+
+export const UNMATCHED_TITLE = 'Not matched to a card yet: upload that card\'s statement for this period to verify which card it paid';
 
 /** True when the row should ask for attention: a card payment whose source isn't known at all. */
 export const needsAttention = (t) => t.payment_source?.status === 'unverified';
@@ -169,7 +203,8 @@ export function paymentExplanation(src, postedDate, target = null) {
     };
   }
   if (src.status === 'named') {
-    const who = paymentName(src).replace(/^Paid by /, '');
+    // The account on its own, not the row's name ("From … · not verified").
+    const who = src.likely ? bankAccountLabel(src.likely) : src.named_issuer ?? 'that bank';
     const after = src.window && src.covered_until && src.window.from > src.covered_until;
     const before = src.window && src.covered_from && src.window.to < src.covered_from;
     return {

@@ -227,7 +227,7 @@ export function MerchantHistory({ merchant, onClose }) {
 
             {data.by_month.length > 0 && (
               <div className="mb-5">
-                <div className="mb-2 text-xs font-medium uppercase tracking-wide text-faint">
+                <div className="mb-2 text-xs font-medium text-faint">
                   By month
                 </div>
                 <div className={`grid gap-x-6 ${monthGridClass}`}>
@@ -257,7 +257,7 @@ export function MerchantHistory({ merchant, onClose }) {
             )}
 
             <div>
-              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-faint">
+              <div className="mb-2 text-xs font-medium text-faint">
                 Recent
               </div>
               {/* Cards, not a list — the same shape IncomeDetail's

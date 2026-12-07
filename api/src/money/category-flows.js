@@ -19,7 +19,7 @@ export function investKind(t) {
   return 'other';
 }
 
-const INDIA_KINDS = ['remitly', 'frex', 'tribe', 'crobo', 'other'];
+const INDIA_KINDS = ['remitly', 'frex', 'tribe', 'crobo', 'icici', 'other'];
 
 /** Which service sent it. Tribe's line starts "Fbo Frex (Tradit Tribe", so Tribe is checked first. */
 export function indiaKind(t) {
@@ -28,6 +28,8 @@ export function indiaKind(t) {
   if (/TRIBE/i.test(text)) return 'tribe';
   if (/FREX/i.test(text)) return 'frex';
   if (/CROBO/i.test(text)) return 'crobo';
+  // Sent straight to ICICI Bank (its "EDI PAYMTS" line), not through a service (Nov 16: it read "Other").
+  if (/ICICI/i.test(text)) return 'icici';
   return 'other';
 }
 

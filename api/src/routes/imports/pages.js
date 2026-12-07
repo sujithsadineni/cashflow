@@ -14,7 +14,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
 
 import { query } from '../../core/db.js';
-import { STANDARD_FONT_DATA_URL } from '../../parse/pdf-pages.js';
+import { STANDARD_FONT_DATA_URL, checkPageCount, safeScale } from '../../parse/pdf-pages.js';
 import { readSectionTotals } from '../../statements/section-totals.js';
 import { locateFigures } from '../../statements/figure-lines.js';
 import { rowHeadings } from '../../statements/row-headings.js';
@@ -83,6 +83,7 @@ router.get('/:id/pages', async (req, res, next) => {
     }
     const pages = [];
     try {
+      checkPageCount(doc.numPages);
       for (let n = 1; n <= doc.numPages; n++) {
         const page = await doc.getPage(n);
         const { width, height } = page.getViewport({ scale: 1 });
@@ -137,7 +138,7 @@ router.get('/:id/pages/:n.png', async (req, res, next) => {
         ({ task, doc } = await open(file.buffer));
         if (!Number.isInteger(n) || n < 1 || n > doc.numPages) return res.status(404).json({ error: 'No such page' });
         const page = await doc.getPage(n);
-        const viewport = page.getViewport({ scale: RENDER_SCALE });
+        const viewport = page.getViewport({ scale: safeScale(page, RENDER_SCALE) });
         const canvas = createCanvas(viewport.width, viewport.height);
         await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
         png = canvas.toBuffer('image/png');

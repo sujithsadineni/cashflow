@@ -92,13 +92,40 @@ export async function loadCardDates({ today = localToday(), accountIds = null } 
 }
 
 /**
+ * A bank or savings account's usual closing day: the same rule as a card's,
+ * from the day its statements end, with no due day. Never was learned before,
+ * so these accounts had none. A bank's day drifts with weekends (Bank of
+ * America ends from the 12th to the 17th), so the most common recent day is
+ * the one shown.
+ * @returns Map(account_id → { closing_day, due_day: null, suggestion: { closing, due: null }, due: null })
+ */
+export async function loadClosingDays({ accountIds = null } = {}) {
+  const { rows } = await query(
+    `SELECT a.id, a.closing_day, to_char(s.period_end, 'YYYY-MM-DD') AS period_end
+       FROM account a LEFT JOIN statement s ON s.account_id = a.id AND s.period_end IS NOT NULL
+      WHERE a.account_type <> 'CREDIT_CARD' ${accountIds ? 'AND a.id = ANY($1)' : ''}
+      ORDER BY s.period_end`,
+    accountIds ? [accountIds] : []
+  );
+  const out = new Map();
+  for (const r of rows) {
+    if (!out.has(r.id)) out.set(r.id, { closing_day: r.closing_day, due_day: null, ends: [] });
+    if (r.period_end) out.get(r.id).ends.push({ period_end: r.period_end, payment_due_date: null });
+  }
+  for (const [id, { ends, ...d }] of out) out.set(id, { ...d, suggestion: { closing: suggestCardDays(ends).closing, due: null }, due: null });
+  return out;
+}
+
+/**
  * A card with no closing or due day yet takes them from its statements
  * (D270): a new card is set up by its first statement. A day the
  * household set is never changed here; a different suggestion only
  * shows in the edit form. Audited. Returns what was set.
  */
 export async function learnCardDays(accountId) {
-  const dates = (await loadCardDates({ accountIds: [accountId] })).get(accountId);
+  const card = (await loadCardDates({ accountIds: [accountId] })).get(accountId);
+  // A bank or savings account learns its closing day the same way, once.
+  const dates = card ?? (await loadClosingDays({ accountIds: [accountId] })).get(accountId);
   if (!dates) return null;
   const set = {};
   if (dates.closing_day == null && dates.suggestion.closing) set.closing_day = dates.suggestion.closing.day;
@@ -113,7 +140,8 @@ export async function learnCardDays(accountId) {
   // A bank moves its days (Zolve went from the 14th to the 17th in July 2026,
   // D320): when the two newest statements agree on a day the account doesn't
   // have, the statements win. Two, so one odd short cycle doesn't move it.
-  const moved = await movedCardDays(accountId, { closing_day: dates.closing_day ?? set.closing_day, due_day: dates.due_day ?? set.due_day });
+  // Cards only: a bank's day drifts with weekends, so two statements agreeing says little.
+  const moved = card && await movedCardDays(accountId, { closing_day: dates.closing_day ?? set.closing_day, due_day: dates.due_day ?? set.due_day });
   if (moved) {
     await query('UPDATE account SET closing_day = COALESCE($2, closing_day), due_day = COALESCE($3, due_day) WHERE id = $1', [accountId, moved.closing_day ?? null, moved.due_day ?? null]);
     await audit({ action: 'account.dates_changed', entityType: 'account', entityId: accountId, detail: { ...moved, from: 'statements' } });

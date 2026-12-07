@@ -70,6 +70,7 @@ const ACTIONS = {
   'category.deleted': ['🗂️', 'Category removed'],
   'category.icon_set': ['🗂️', 'Category icon changed'],
   'loan.created': ['🏦', 'Loan added'],
+  'loan.auto_added': ['🏦', 'Balance transfer added to Loans from its statement'],
   'loan.updated': ['🏦', 'Loan edited'],
   'loan.deactivated': ['🏦', 'Loan closed'],
   'contact.updated': ['👤', 'Contact edited'],
@@ -92,7 +93,8 @@ const ACTIONS = {
   'transaction_review.undone': ['↩️', 'Review fix undone'],
   'payment_match.run': ['🔗', 'Card payments matched to their source'],
   'transfer_match.run': ['🔗', 'Transfers matched between your accounts'],
-  'account.dates_learned': ['🗓️', 'Card dates learned from its statements'],
+  'account.dates_learned': ['🗓️', 'Statement days learned from its statements'],
+  'transaction.merchant_filled': ['🏷️', 'Card payment given its bank\'s name'],
   'statement.opening_corrected': ['🧾', 'Statement balance corrected'],
   'statement.period_corrected': ['🧾', 'Statement period corrected'],
   'statement.restored': ['🧾', 'Statement summary restored'],
@@ -114,7 +116,12 @@ const ACTIONS = {
   'account.member_undone': ['↩️', 'Card member change undone'],
   'transaction.spenders_read': ['👥', 'Who spent it read from shared card statements'],
   'statement.facts_read': ['📄', 'Credit limits and year-to-date totals read from statements'],
+  'statement.promos_relabelled': ['📄', 'Direct-deposit promos read as balance transfers'],
   'person.nickname_set': ['👤', 'Nickname set'],
+  'person.car_set': ['🚗', 'Car on the Map set'],
+  'transaction.place_set': ['📍', 'Location changed'],
+  'transaction.place_cleared': ['📍', 'Location back to the statement'],
+  'home.pin_set': ['🏠', 'Home pin moved on the Map'],
   'backup.created': ['💾', 'Backup made'],
   'schema.migrated': ['🗄️', 'Database updated'],
   'import.claude_approved': ['🤖', 'Reading with Claude allowed'],
@@ -124,6 +131,19 @@ const ACTIONS = {
 
 const words = (s) => s.replace(/_/g, ' ');
 const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Internal keys as words (D490). A recurring suggestion's key (bills.js suggestionKey,
+ * "costco|monthly|-1055") reads "Costco · monthly · $10.55"; an upload's stored name drops
+ * the timestamp prefix and the UUID the server added ("1795…_statement_35ec…-….pdf" → "statement.pdf").
+ */
+export function readable(name) {
+  if (name == null) return name;
+  const s = String(name);
+  const key = /^([^|]+)\|([a-z]+)\|(variable|-?\d+)$/.exec(s);
+  if (key) return `${sentence(key[1])} · ${key[2]} · ${key[3] === 'variable' ? 'amount varies' : formatMoney(Math.abs(Number(key[3])))}`;
+  return s.replace(/^\d{10,}_/, '').replace(/_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\.|$)/i, '');
+}
 
 export function describeAction(action) {
   const known = ACTIONS[action];
@@ -172,6 +192,11 @@ export function describeDetail(detail, lookup = {}) {
   const changes = [];
   let legacyFields = null;
 
+  // A Location answer saved before D474 kept only its records: said in words like the new ones.
+  if (!d.changes && isRecord(d.after) && 'how' in d.after) {
+    const words = (x) => (!x ? 'As the statement says' : x.how === 'none' ? 'Online' : [x.store_address, x.city && `${x.city}, ${x.state}`].filter(Boolean).join(', '));
+    return { changes: [{ label: 'Location', from: words(d.before), to: words(d.after) }], legacyFields: null, facts: [] };
+  }
   if (d.changes && typeof d.changes === 'object') {
     for (const [field, { from, to }] of Object.entries(d.changes)) {
       changes.push({ label: fieldLabel(field), from: formatValue(field, from, lookup), to: formatValue(field, to, lookup) });
@@ -215,9 +240,9 @@ export function subjectOf(entry) {
   }
   // Only text can be a name: some entries store records under these keys (D199).
   const text = (v) => (typeof v === 'string' || typeof v === 'number' ? v : null);
-  const name =
+  const name = readable(
     text(d.name) ?? text(d.merchant) ?? text(d.series_name) ?? text(d.zelle_person) ?? text(d.original_filename) ??
-    text(d.to) ?? text(d.description) ?? text(d.key) ?? text(entry.subject) ?? null;
+    text(d.to) ?? text(d.description) ?? text(d.key) ?? text(entry.subject) ?? null);
   const entity = entry.entity_type
     ? `${sentence(words(entry.entity_type))}${entry.entity_id != null ? ` #${entry.entity_id}` : ''}`
     : null;

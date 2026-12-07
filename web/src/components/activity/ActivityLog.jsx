@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { PageTitle, Segmented, EmojiTile } from '../ui/Form';
 import { GlassToolbar } from '../settings/glass-ui';
-import { activityTone } from '../../lib/activity/activity-glyphs';
+import { activityTone, activityGlyph } from '../../lib/activity/activity-glyphs';
 import { DataTable } from '../ui/DataTable';
 import { api, formatTimestamp } from '../../api';
 import { collapseRuns, describeAction, describeDetail, subjectOf } from '../../lib/activity/activity-format';
+import { ACTIVITY_GLYPHS } from '../../lib/activity/glass-activity-glyphs';
 import { useDesign } from '../../hooks/use-design';
 import { GlassActivity } from './GlassActivity';
 import { ListSkeleton } from '../ui/Loading';
@@ -152,7 +153,8 @@ export function ActivityLog({ categories = [], accounts = [], people = [] }) {
         return (
           <div className="flex min-w-0 items-center gap-2.5">
             <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-base leading-none ${vivid ? VIVID_TONE[activityTone(e.action)] : 'bg-band'}`} aria-hidden="true">
-              {emoji}
+              {/* Emoji are Vivid's (web/CLAUDE.md); Classic draws Glass's glyph in muted ink (D490). */}
+              {vivid ? emoji : <svg width="16" height="16" viewBox="0 0 512 512" className="text-muted">{ACTIVITY_GLYPHS[activityGlyph(e.action).icon]}</svg>}
             </span>
             <div className="min-w-0">
               <div className="text-ink">{label}{e.count > 1 && <span className="text-muted tnum"> · {e.count}</span>}</div>

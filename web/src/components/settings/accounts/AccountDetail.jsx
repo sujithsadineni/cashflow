@@ -334,6 +334,18 @@ export function AccountDetail({ account = null, mode, people, all, start, still,
           </GroupBlock>
         )}
 
+        {/* A bank or savings account's statements close on a day too, learned from them; no bill, so no due day. */}
+        {!adding && !card && (
+          <GroupBlock
+            header="Statements"
+            footer={editing
+              ? footer(['closing_day'], 'A day from 1 to 31; 31 means the month\'s last day. Banks move it a day or two for weekends. Leave it empty and the next statement sets it.')
+              : null}
+          >
+            {row('closing_day', 'Statement closes', dayValue(account.closing_day, suggestion.closing), () => dayField('closing_day', suggestion.closing))}
+          </GroupBlock>
+        )}
+
         {s.serverError && !s.serverError.field && <p role="alert" className="px-4 text-[13px] text-spend">{s.serverError.message}</p>}
         {adding && <p className="px-4 text-[13px] text-muted">After adding it, upload a statement to fill it with history. Billing days and the name on the card come from its statements.</p>}
 

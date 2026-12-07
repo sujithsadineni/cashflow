@@ -17,10 +17,15 @@ const BOUNDS = { top: 14, pad: 12 };
 const hash = (s) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 // A slightly irregular outline and stretch per stone, fixed so a category is always the same stone.
 const outline = (s) => `${36 + (s % 23)}% ${64 - ((s >> 5) % 19)}% ${40 + ((s >> 9) % 17)}% ${60 - ((s >> 13) % 13)}% / ${44 + ((s >> 3) % 19)}% ${38 + ((s >> 7) % 15)}% ${62 - ((s >> 11) % 21)}% ${46 + ((s >> 15) % 11)}%`;
-const stoneFill = (c) => ({
-  background: `radial-gradient(circle at 34% 28%, color-mix(in oklab, ${c} 55%, white) 0%, ${c} 52%, color-mix(in oklab, ${c} 82%, black) 100%)`,
-  boxShadow: `0 10px 24px -10px color-mix(in srgb, ${c} 75%, transparent), inset 0 -6px 14px rgb(0 0 0 / 0.1), inset 0 4px 10px rgb(255 255 255 / 0.25)`,
-});
+// Calmer stones (unslop pass): the category colour mixed a quarter toward the ledger's grey, a soft
+// highlight instead of a glossy one, and a neutral shadow instead of a coloured glow.
+const stoneFill = (color) => {
+  const c = `color-mix(in oklab, ${color} 75%, var(--color-muted))`;
+  return {
+    background: `radial-gradient(circle at 34% 28%, color-mix(in oklab, ${c} 85%, white) 0%, ${c} 55%, color-mix(in oklab, ${c} 92%, black) 100%)`,
+    boxShadow: '0 6px 16px -8px rgb(0 0 0 / 0.25), inset 0 -4px 10px rgb(0 0 0 / 0.06)',
+  };
+};
 
 /** Copy the world onto the stones and their labels; the one under the pointer stays bright. */
 function paintStones(world, nodes, labels) {

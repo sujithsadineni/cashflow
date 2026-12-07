@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { api, formatMoney, dollarsToCents, maskName } from '../../../api';
 import { accountArt } from '../../../lib/cards/account-art';
-import { aprText, longDate, monthWords, paceOf, planMonths, warningSentences } from '../../../lib/loans/balance-transfer';
+import { aprText, longDate, monthWords, paceOf, planMonths, transferInterestLine, warningSentences } from '../../../lib/loans/balance-transfer';
 import { countdownFor } from '../../../lib/loans/loan-countdown';
 import { LOAN_TYPE_LABEL } from '../../../lib/loans/loan-types';
 import { loanForm, blankLoan, loanProblems, scheduleGap, loanChanges, createPayload, balanceSourceWords, lenderChoices, owedIsKnown } from '../../../lib/loans/loan-edit';
@@ -192,6 +192,7 @@ export function LoanDetail({ loan = null, mode, accounts, loans, start, still, t
   // Reading view facts.
   const owedCents = loan ? Number(loan.bt?.balance_cents ?? loan.effective_balance_cents ?? 0) : null;
   const bt = !editing && loan?.bt;
+  const interest = bt ? transferInterestLine(bt) : null; // D480
   const c = loan && !editing ? countdownFor(loan, today) : null;
   const pace = bt ? paceOf(bt) : null;
   const gap = scheduleGap(editing ? form : loanForm(loan));
@@ -322,6 +323,7 @@ export function LoanDetail({ loan = null, mode, accounts, loans, start, still, t
               {bt.fees_cents > 0 && bt.transferred_cents > 0 && <span className="text-muted tnum"> · {Math.round((bt.fees_cents * 1000) / bt.transferred_cents) / 10}%</span>}
             </GroupRow>
             <GroupRow label="Paid on the card since">{money(bt.paid_cents)}</GroupRow>
+            {interest && (<GroupRow label="Interest on the transfer"><span className={`tnum ${interest.tone === 'earn' ? 'text-earn' : 'text-spend'}`}>{interest.cents ? `${formatMoney(interest.cents)} · ` : ''}{interest.text}</span></GroupRow>)}
           </GroupBlock>
         )}
 

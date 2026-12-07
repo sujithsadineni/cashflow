@@ -5,6 +5,10 @@ import { motion, useReducedMotion } from 'motion/react';
 import { api, dollarsToCents, formatMoney, formatShortDate, maskName, TXN_TYPE_LABELS } from '../../api';
 import { Button, Select, Field, TextInput, EditableText, Segmented } from '../ui/Form';
 import { MerchantAvatar } from '../ui/MerchantAvatar';
+import { MarkedAvatar } from '../ui/PaymentMark';
+import { linkedDisplay, paidCardLabel, rowMark, UNMATCHED_TITLE } from '../../lib/transactions/payment-source';
+
+const NOT_VERIFIED = ' · not verified';
 import { lookupMerchantDomain } from '../../lib/transactions/merchant-logos';
 import { useNotify } from '../../hooks/use-notify';
 import { useConfirm } from '../../hooks/use-confirm';
@@ -63,7 +67,8 @@ function AccountCard({ batch, rows = [], accounts, people, onConfirmed, pickOthe
   ].filter(Boolean).join(' ');
 
   // Turned down in Import's Find the card popup (D325): straight to picking, no second "Yes, that's it".
-  const [mode, setMode] = useState(suggested && !pickOther ? 'suggested' : 'resolve');
+  // "+ New card" there (D498) opens straight on the form.
+  const [mode, setMode] = useState(pickOther === 'create' ? 'create' : suggested && !pickOther ? 'suggested' : 'resolve');
   // Nothing pre-picked: an unrelated account one click from "Use this account" is how a bank
   // statement landed on a credit card.
   const [pickedId, setPickedId] = useState('');
@@ -565,7 +570,7 @@ function StatementHead({ summary, accountType, onFocusFigure, onFocusRow, lit, o
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className={`${NOTES_BOX} flex flex-col justify-center`}>
             {u ? <UtilisationBar compact u={u} trailing={switcher} />
-              : <div className="grid grid-cols-[minmax(0,4fr)_minmax(7rem,1fr)] items-center gap-3"><div className="min-w-0">{balance}</div><div className="flex justify-end">{switcher}</div></div>}
+              : <div className="flex items-center gap-3"><div className="min-w-0 flex-1">{balance}</div>{switcher && <div className="shrink-0">{switcher}</div>}</div>}
           </div>
           <StatementNotes notes={notes} onFocusRow={onFocusRow} onFocusFigure={onFocusFigure} />
         </div>
@@ -622,11 +627,83 @@ function TypeSelect({ value, onChange }) {
   return <QuietSelect value={value} onChange={onChange} options={TYPE_OPTIONS} className="text-xs text-muted" />;
 }
 
-export function Review({ batchId, categories, accounts, people, onApproved, onAccountConfirmed, pickOther = false, reveal = false, onFocusRow, onReadProgress, pageBeside = false, reading = false, onFinished, hideReplay = false, printed = null, onFocusFigure, litFigure = null }) {
+/**
+ * The approve bar (D335, D433): how many rows wait, Approve all and Approve selected. Beside the
+ * statement's page (`fill`) it is the column's last row, always there and disabled until the
+ * reading and every check are done (`waiting` says what it's waiting for); inline it sticks to the
+ * bottom of the column as before.
+ */
+function ApproveBar({ fill, count, selectedCount, busy, waiting = null, onAll, onSelected, left = null, slotRef = null, done = null }) {
+  return (
+    <div className={`-mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-rule px-4 py-3 sm:-mx-5 sm:px-5 ${
+      fill ? 'shrink-0 bg-raised' : 'sticky bottom-0 z-10 mt-4 bg-raised/90 backdrop-blur-md'}`}>
+      {/* Left (D434): the check that the rows add up, live while the statement is read (drawn into
+          slotRef by the reading) and settled after, with the count under it. */}
+      <div className="mr-auto min-w-0 flex-1">
+        {slotRef && <div ref={slotRef} />}
+        {left}
+        <span className={`block text-faint tnum ${slotRef || left ? 'text-[12px]' : 'text-sm'}`} role="status">
+          {waiting ?? done ?? `${count} row${count === 1 ? '' : 's'} awaiting review`}
+        </span>
+      </div>
+      {!done && <>
+        <Button variant="quiet" onClick={onAll} disabled={busy || Boolean(waiting) || !onAll || count === 0}>Approve all</Button>
+        <Button onClick={onSelected} disabled={busy || Boolean(waiting) || !onSelected || selectedCount === 0}>
+          {busy ? 'Approving…' : `Approve selected (${selectedCount})`}
+        </Button>
+      </>}
+    </div>
+  );
+}
+
+/** The settled check, one line for the approve bar (D434); the full banner keeps its actions above. */
+function BarTally({ tally }) {
+  if (!tally) return null;
+  const money = (c) => <span className="font-mono tnum whitespace-nowrap">{formatMoney(c, { showSign: true })}</span>;
+  if (tally.status === 'match') {
+    return (
+      <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-5 text-ink">
+        <span className="text-earn">✓</span><span className="shrink-0 font-medium">Adds up to the cent.</span>
+        <span className="truncate text-muted">The rows total {money(tally.rows_cents)}, what the balances moved by.</span>
+      </span>
+    );
+  }
+  if (tally.status === 'unknown') return <span className="block text-[13px] leading-5 text-muted">The balances didn't print, so the total can't be checked.</span>;
+  return (
+    <span className="block truncate text-[13px] leading-5 text-ink">
+      <span className="font-medium text-warn">Needs review:</span> {money(Math.abs(tally.diff_cents))} not accounted for
+    </span>
+  );
+}
+
+/** Beside the page (D433), the rows scroll on their own between the figures and the approve bar. */
+function Middle({ fill, children }) {
+  return fill ? <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">{children}</div> : children;
+}
+
+export function Review({ fill = false, batchId, categories, accounts, people, onApproved, onAccountConfirmed, pickOther = false, reveal = false, onFocusRow, onReadProgress, pageBeside = false, reading = false, onFinished, hideReplay = false, printed = null, onFocusFigure, litFigure = null }) {
   const notify = useNotify();
   const confirm = useConfirm();
   const staged = useApi(`staged:${batchId}`, () => api.imports.staged(batchId), { tags: ['imports'] });
   const data = staged.data ?? null;
+  const paidByRow = new Map((data?.context?.paid_cards ?? []).map((p) => [p.row_id, p.account]));
+  const unmatchedRows = new Set((data?.context?.unverified_card_payments ?? []).map((p) => p.row_id));
+  // A card statement's payment rows: where each came from (D425), as Transactions names them.
+  const sourceByRow = new Map((data?.context?.payment_sources ?? []).map((p) => [p.row_id, p.source]));
+  /**
+   * A row's name, logo and mark when it's a matched payment, or null (D423, D425): a bank row that
+   * paid a card is named for that card ✓; a card's payment row for the bank account that paid it ✓,
+   * "From Chase · not verified" ◯, or "Card payment · not verified" !. One function for the table
+   * and the reading (D435), so a row lands under the name it keeps.
+   */
+  const rowLink = (row) => {
+    const paid = paidByRow.get(row.id);
+    const paidName = paid && paidCardLabel(paid.name_parts);
+    if (paidName) return { name: paidName, logo: paid.issuer, mark: { source: { status: 'verified' }, title: `Verified: paid ${paid.name}${paid.mask ? ` ···${paid.mask}` : ''}` } };
+    const source = sourceByRow.get(row.id);
+    const fromBank = source ? linkedDisplay({ payment_source: source }) : null;
+    return fromBank ? { name: fromBank.name, logo: fromBank.logo, mark: rowMark({ payment_source: source }) } : null;
+  };
   const setData = staged.setData;
   const [openDetail, setOpenDetail] = useState(null); // staged row id whose Review panel is open
   // null until the household ticks something: then the pre-checked rows below apply.
@@ -686,6 +763,8 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
   const reduceMotion = useReducedMotion();
   const [readingStyle] = useReadingStyle();
   const [revealing, setRevealing] = useState(reveal && !reduceMotion);
+  // Where the reading draws its running total, the approve bar's left side (D434).
+  const [barSlot, setBarSlot] = useState(null);
   const [replays, setReplays] = useState(0);
   const rowCount = data?.rows.length ?? 0;
   const showReveal = data != null && revealing && rowCount > 0;
@@ -697,7 +776,13 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
   // still on their way.
   // The reading follows the pages (D360): it starts once they've said where each line sits, a moment later.
   if (reading || ['UPLOADED', 'PARSING'].includes(data?.batch.status) || (showReveal && printed?.pending)) {
-    return <ReadingNow />;
+    // Beside the page, the approve bar is already in its place, waiting (D433).
+    return fill ? (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <Middle fill><ReadingNow /></Middle>
+        <ApproveBar fill count={0} selectedCount={0} waiting="Reading the statement…" />
+      </div>
+    ) : <ReadingNow />;
   }
   if (!data) {
     return <p className="py-4 text-sm text-muted">{error ?? 'Loading rows…'}</p>;
@@ -903,8 +988,35 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
   const shownRows = asPrinted ? runs.flatMap((r) => r.rows) : data.rows;
   const runStart = new Map(asPrinted ? runs.filter((r) => r.key).map((r) => [r.rows[0].id, r]) : []);
 
+  // The check that the rows add up to the statement's balances (D170): under the rows inline, and
+  // beside the page at the top with the figures, always in view (D433).
+  const tallyBanner = (
+    <TallyBanner
+      tally={data.tally}
+      batchId={batchId}
+      canRecover={data.batch.file_type === 'PDF'}
+      onQueued={(n) => { notify(`${n} missing row${n === 1 ? '' : 's'}`, { name: 'statement.rows_added' }); load(); }}
+      onBalances={() => { notify('From the statement', { name: 'statement.balances' }); load(); invalidate('transactions'); }}
+    />
+  );
+  const approveBar = (
+    <ApproveBar
+      fill={fill}
+      count={pending.length}
+      selectedCount={selected.size}
+      busy={busy}
+      // The card comes first: a reveal waiting on it isn't reading anything yet.
+      waiting={needsAccount ? 'Confirm the account first' : showReveal ? 'Reading the statement…' : null}
+      onAll={approveAll}
+      onSelected={() => approve({ staged_ids: [...selected] })}
+      slotRef={fill && showReveal ? setBarSlot : null}
+      left={fill && !showReveal ? <BarTally tally={data.tally} /> : null}
+      done={fill && !showReveal && pending.length === 0 ? (data.batch.status === 'REVIEW' ? 'Nothing left to approve' : 'Every row in this import has been reviewed') : null}
+    />
+  );
+
   return (
-    <div className="mt-4">
+    <div className={fill ? 'flex min-h-0 flex-1 flex-col pt-4' : 'mt-4'}>
       {needsAccount && (
         <AccountCard
           batch={data.batch}
@@ -916,7 +1028,7 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
         />
       )}
 
-      <div className={needsAccount ? 'mt-6 opacity-40' : ''}>
+      <div className={`${fill ? 'flex min-h-0 flex-1 flex-col' : ''} ${needsAccount ? 'mt-6 opacity-40' : ''}`}>
         {needsAccount && (
           <p className="mb-3 text-sm text-warn">
             Confirm the account above before reviewing these rows.
@@ -946,6 +1058,9 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
         {showReveal ? (
           <StatementReveal
             key={replays}
+            fill={fill}
+            linkFor={rowLink}
+            totalTarget={fill ? barSlot : null}
             rows={data.rows}
             tally={data.tally}
             printed={printed}
@@ -979,17 +1094,21 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
           </motion.div>
         )}
         {!showReveal && (
-          <div ref={headRef} className={`sticky top-0 z-20 flow-root bg-raised ${headAtTop ? '-mt-4 pt-4' : 'pt-1'}`}>
+          <div ref={headRef} className={fill ? 'flow-root shrink-0' : `sticky top-0 z-20 flow-root bg-raised ${headAtTop ? '-mt-4 pt-4' : 'pt-1'}`}>
             <StatementHead summary={data.summary} accountType={accountType} onFocusFigure={onFocusFigure} onFocusRow={onFocusRow} lit={litFigure}
               order={order} onOrder={rowCount > 1 ? setOrder : null} notes={notes} showNotes={rowCount > 0} />
+            {/* Beside the page the check is in the approve bar (D434); a mismatch keeps its full banner here,
+                with "Look for missing rows". */}
+            {fill && data.tally?.status === 'mismatch' && <div className="mb-3 [&>*]:mb-0">{tallyBanner}</div>}
           </div>
         )}
         {!showReveal && <>
+        <Middle fill={fill}>
         <fieldset disabled={needsAccount} className="contents">
         {/* A phone keeps four columns, the date and category under the name: nothing scrolls sideways (D335). */}
         <div ref={tableRef}>
         <table className="w-full table-fixed border-collapse text-sm">
-          <thead className="sticky z-10" style={{ top: headHeight }}>
+          <thead className="sticky z-10" style={{ top: fill ? 0 : headHeight }}>
             <tr className="table-head border-y border-rule bg-band text-left text-xs text-muted">
               <th className="w-9 bg-band py-2 pl-3 font-normal sm:w-10"><span className="sr-only">Selected</span></th>
               {cols.date && <th className={`${cols.type ? 'w-20' : 'w-16'} bg-band py-2 pr-3 font-normal`}>Date</th>}
@@ -1002,6 +1121,10 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
           </thead>
           <tbody>
             {shownRows.map((row) => {
+              const link = rowLink(row);
+              const paidName = link?.name ?? null;
+              const paidLogo = link?.logo ?? null;
+              const payMark = link?.mark ?? (unmatchedRows.has(row.id) ? { source: { status: 'unverified' }, title: UNMATCHED_TITLE } : null);
               const isPending = row.review_status === 'PENDING';
               const isSkipped = row.review_status === 'REJECTED';
               const isConflict = row.id === conflictId;
@@ -1051,18 +1174,28 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
                   <td className="py-2 pr-4 align-middle">
                     <div className="flex items-center gap-2" title={row.description ?? undefined}>
                       <div className="shrink-0">
-                        <MerchantAvatar
-                          merchant={row.merchant}
-                          description={row.description}
-                          txnType={row.txn_type}
-                          amountCents={row.amount_cents}
-                          categoryName={row.category_name ?? row.suggested_category}
-                          categoryIconKey={row.category_icon_key ?? categoryIconByName.get(row.suggested_category)}
-                          size={26}
-                        />
+                        <MarkedAvatar mark={payMark}>
+                          <MerchantAvatar
+                            merchant={paidName ? paidLogo : row.merchant}
+                            description={row.description}
+                            txnType={row.txn_type}
+                            amountCents={row.amount_cents}
+                            categoryName={row.category_name ?? row.suggested_category}
+                            categoryIconKey={row.category_icon_key ?? categoryIconByName.get(row.suggested_category)}
+                            size={26}
+                            {...(paidName ? { clickable: false } : {})}
+                          />
+                        </MarkedAvatar>
                       </div>
                       <div className="min-w-0 flex-1 text-ink">
-                        {isSkipped ? (
+                        {paidName ? (
+                          // The statement's own line stays in the tooltip and the row's detail.
+                          // "· not verified" never truncates away: the bank's name gives way first.
+                          <span className="flex min-w-0" title={row.description ?? undefined}>
+                            <span className="truncate">{paidName.replace(NOT_VERIFIED, '')}</span>
+                            {paidName.endsWith(NOT_VERIFIED) && <span className="shrink-0 whitespace-pre text-muted">{NOT_VERIFIED}</span>}
+                          </span>
+                        ) : isSkipped ? (
                           <span className="block truncate line-through decoration-faint">{txnName(row) ?? row.description ?? '—'}</span>
                         ) : isPending ? (
                           <EditableText
@@ -1154,43 +1287,21 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
           return zeros > 0 && (
             <div className="flex items-center justify-between gap-3 border-b border-rule px-3 py-2.5 text-[13px] text-muted">
               <span>{showZeros ? `${zeros} line${zeros === 1 ? '' : 's'} of $0.00 shown above` : `${zeros} line${zeros === 1 ? '' : 's'} of $0.00, not shown`}</span>
-              <button type="button" onClick={() => setShowZeros((v) => !v)} className="text-ink underline decoration-rule-str underline-offset-2 hover:decoration-ink">
+              <button type="button" onClick={() => setShowZeros((v) => !v)} className="hit text-ink underline decoration-rule-str underline-offset-2 hover:decoration-ink">
                 {showZeros ? 'Hide' : 'Show'}
               </button>
             </div>
           );
         })()}
 
-        {/* The check comes after the rows it checks (the owner's request, D335): the sum, under the lines. */}
-        <div className="mt-4 [&>*]:mb-0">
-          <TallyBanner
-            tally={data.tally}
-            batchId={batchId}
-            canRecover={data.batch.file_type === 'PDF'}
-            onQueued={(n) => { notify(`${n} missing row${n === 1 ? '' : 's'}`, { name: 'statement.rows_added' }); load(); }}
-            onBalances={() => { notify('From the statement', { name: 'statement.balances' }); load(); invalidate('transactions'); }}
-          />
-        </div>
+        {/* Inline, the check comes after the rows it checks (the owner's request, D335): the sum, under
+            the lines. Beside the page it sits with the figures at the top (D433). */}
+        {!fill && <div className="mt-4 [&>*]:mb-0">{tallyBanner}</div>}
         {error && <p className="mt-3 text-sm text-spend">{error}</p>}
 
-        {pending.length > 0 && (
-          // Pinned to the bottom of the statement's column, actions on the right (D335, the owner's
-          // request): in view however far the rows scroll.
-          <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-rule bg-raised/90 px-4 py-3 backdrop-blur-md sm:-mx-5 sm:px-5">
-            <span className="mr-auto text-sm text-faint tnum">
-              {pending.length} row{pending.length === 1 ? '' : 's'} awaiting review
-            </span>
-            <Button variant="quiet" onClick={approveAll} disabled={busy || needsAccount}>
-              Approve all
-            </Button>
-            <Button
-              onClick={() => approve({ staged_ids: [...selected] })}
-              disabled={busy || needsAccount || selected.size === 0}
-            >
-              {busy ? 'Approving…' : `Approve selected (${selected.size})`}
-            </Button>
-          </div>
-        )}
+        {/* Inline: pinned to the bottom of the statement's column (D335). Beside the page it's the
+            column's own last row, below. */}
+        {!fill && pending.length > 0 && approveBar}
         {/* A statement with no activity has no rows to approve (D314): it used to sit in
             Review for good. Approving it marks it done (approve.js, D273) and runs the follow-ups. */}
         {/* Every line skipped (D335) is done the same way. */}
@@ -1199,10 +1310,12 @@ export function Review({ batchId, categories, accounts, people, onApproved, onAc
             <p className="text-sm text-muted">{Number(data.batch.rows_parsed) === 0 ? 'No activity this period: nothing to review.' : 'Every line was skipped: nothing to save.'}</p>
             <Button onClick={() => approve({ all: true })} disabled={busy}>{busy ? 'Saving…' : 'Mark as done'}</Button>
           </div>
-        ) : pending.length === 0 && !needsAccount && (
+        ) : pending.length === 0 && !needsAccount && !fill && (
           <p className="mt-4 text-sm text-muted">Every row in this import has been reviewed.</p>
         )}
+        </Middle>
         </>}
+        {fill && approveBar}
       </div>
     </div>
   );

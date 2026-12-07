@@ -28,6 +28,8 @@ import { useInField } from '../../context/field-context';
  * right edge, the highlighted option in the accent as a macOS menu draws it,
  * and the choice ticked.
  *
+ * `trigger` (D440): a node for an icon-only button (a table header's filter funnel).
+ *
  * `multiple` (D287): `value` is an array and `onChange` gets an array. A pick
  * ticks or unticks and the panel stays open; the blank option ("All")
  * clears them all and closes. The field reads "Groceries +2".
@@ -76,7 +78,7 @@ const Check = ({ tone = 'text-earn' }) => (
 );
 
 // `pager` (D397): the page-size control at the end of a pager, 'round' (Apple's pill) or 'square' (Vivid's box).
-export function Dropdown({ value, onChange, options, placeholder = 'Pick one…', quiet = false, inRow = false, invalid = false, recentKey, label, fieldIcon, className = '', id, multiple = false, columns = 2, pager = null, ...aria }) {
+export function Dropdown({ value, onChange, options, placeholder = 'Pick one…', quiet = false, inRow = false, invalid = false, recentKey, label, fieldIcon, className = '', id, multiple = false, columns = 2, pager = null, trigger = null, ...aria }) {
   const autoId = useId();
   const baseId = id ?? `dd${autoId.replace(/:/g, '')}`;
   const [open, setOpen] = useState(false);
@@ -100,7 +102,8 @@ export function Dropdown({ value, onChange, options, placeholder = 'Pick one…'
   const needle = query.trim().toLowerCase();
   // `columns={3}` (D372): a long list three across, the Where picker's look — rounded tiles, a count under each.
   const wide3 = long && columns === 3;
-  const [place, placePanel] = usePlacement(open, triggerRef, wide3 ? 640 : long ? 544 : showHints ? 288 : 208, inRow ? 'end' : 'start');
+  // `columns={1}` (D466): a long list kept in one column, where its order matters (nearest first).
+  const [place, placePanel] = usePlacement(open, triggerRef, wide3 ? 640 : long ? (columns === 1 ? 400 : 544) : showHints ? 288 : 208, inRow ? 'end' : 'start');
 
   // The rows on screen, in order: [{ group, option }] with the group shown on its first row.
   const rows = useMemo(() => {
@@ -232,7 +235,7 @@ export function Dropdown({ value, onChange, options, placeholder = 'Pick one…'
           aria-label={aria['aria-label']}
           aria-multiselectable={multiple || undefined}
           aria-activedescendant={!long && rows[active] ? optionId(active) : undefined}
-          className={`min-h-0 overflow-y-auto overscroll-contain ${long ? `grid content-start gap-x-1 pt-1 ${wide3 ? 'grid-cols-2 sm:grid-cols-3' : 'sm:grid-cols-2'}` : ''}`}
+          className={`min-h-0 overflow-y-auto overscroll-contain ${long ? `grid content-start gap-x-1 pt-1 ${wide3 ? 'grid-cols-2 sm:grid-cols-3' : columns === 1 ? 'grid-cols-1' : 'sm:grid-cols-2'}` : ''}`}
         >
           {rows.length === 0 && <div className="px-2 py-2.5 text-muted">Nothing matches “{query}”.</div>}
           {rows.map(({ option, group, recent: isRecent }, i) => {
@@ -276,6 +279,17 @@ export function Dropdown({ value, onChange, options, placeholder = 'Pick one…'
       if (!open && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); show(); }
     },
   };
+
+  // A table header's filter button (D440): `trigger` is what the button shows (a funnel);
+  // `className` styles it, and it gets data-open while its panel is open.
+  if (trigger) {
+    return (
+      <>
+        <button type="button" {...triggerProps} data-open={open || undefined} className={`hit ${className}`}>{trigger}</button>
+        {panel}
+      </>
+    );
+  }
 
   // The floating-label field (D230): the Transactions filters.
   if (label) {

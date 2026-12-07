@@ -125,7 +125,8 @@ export function stagedRowFrom(r, categoryNames) {
     txn_type: r.txn_type,
     suggested_category: categoryNames.includes(r.suggested_category) ? r.suggested_category : null,
     confidence: r.confidence,
-    raw_text: r.raw_text,
+    // The printed line too (D449): only something that could be a card is blanked.
+    raw_text: redactPan(r.raw_text),
     spender_name: r.spender_name ?? null,
     card_ending: r.card_ending ?? null,
   };

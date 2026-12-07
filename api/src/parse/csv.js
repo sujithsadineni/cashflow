@@ -10,6 +10,8 @@
  * amount/date parsing is exactly where the bugs would live.
  */
 
+import { redactPan } from './redact.js';
+
 /* ------------------------------------------------------------------
    Amounts
    ------------------------------------------------------------------ */
@@ -260,10 +262,11 @@ export function parseStatementCsv(text, { bankAccount = false } = {}) {
 
     rows.push({
       posted_date: date.ok ? date.iso : null,
-      description: description || null,
+      // The card-number scrub every reader shares (D449).
+      description: redactPan(description) || null,
       amount_cents: amountCents,
       confidence: problems.length > 0 ? 'LOW' : 'HIGH',
-      raw_text: rawText,
+      raw_text: redactPan(rawText),
       problems,
     });
   }

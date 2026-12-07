@@ -55,6 +55,21 @@ export function statusLine(bt) {
  * null when there's nothing to pace (paid off, ended, no end date).
  * @returns { needed_cents, months, by, pace, paid_cents } | null
  */
+/**
+ * The interest on the transfer itself, start to promo end (D480): "None · Sep 8, 2026 – today" in
+ * pine, or what was charged in oxblood. Interest on purchases on the card isn't this debt's.
+ * @returns { text, tone: 'earn'|'spend', cents } | null when there's no start to look from
+ */
+export function transferInterestLine(bt) {
+  const ti = bt?.transfer_interest;
+  if (!ti?.from) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const span = `${longDate(ti.from)} – ${ti.through >= today ? 'today' : longDate(ti.through)}`;
+  if (!ti.cents) return { text: `None · ${span}`, tone: 'earn', cents: 0 };
+  const last = ti.charges.at(-1);
+  return { text: `${ti.charges.length} charge${ti.charges.length === 1 ? '' : 's'}, latest ${longDate(last.posted_date)} · ${span}`, tone: 'spend', cents: ti.cents };
+}
+
 export function paceOf(bt) {
   if (bt.needed_monthly_cents == null) return null;
   return {

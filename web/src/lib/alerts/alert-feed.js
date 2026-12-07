@@ -122,45 +122,70 @@ export function needsYou(live, today = '') {
       // a balance carried on purpose (a transfer on a promo) only needs that.
       subtitle: `Due ${day(p.due_date)} · ${when(p.days_left)}${p.minimum_remaining_cents != null && p.minimum_remaining_cents < p.remaining_cents ? ` · min ${formatMoney(p.minimum_remaining_cents)}` : ''}`,
       cents: p.remaining_cents, days: p.days_left,
+      facts: { due_date: p.due_date, minimum_cents: p.minimum_remaining_cents ?? null },
       action: { label: 'Card', to: `/cards?account=${p.account_id}` }, account_id: p.account_id,
     });
   }
+  // A statement two days after it closes is ready to upload; ten days after, late (D442). Ready
+  // counts down to late on the ring; late counts the days since it closed.
   for (const s of live.overdue_statements ?? []) {
+    const ready = s.status === 'ready';
+    const range = s.closed_on ? `${s.period_start ? `${day(s.period_start)} – ` : ''}${day(s.closed_on)}` : null;
     out.push({
-      key: `stmt:${s.account_id}`, ref: s.expected_by, kind: 'statement', tile: 'upload', urgent: s.days_overdue > 14,
+      key: `stmt:${s.account_id}`, ref: s.expected_by, kind: 'statement', tile: 'upload', urgent: !ready && s.days_overdue > 14,
       title: `Upload ${named(s.account_name, s.mask)}'s statement`,
       // Named by its own dates (D320), not the reminder's: "Aug 18 – Sep 17 · closed 31 days ago".
-      subtitle: s.closed_on
-        ? `${s.period_start ? `${day(s.period_start)} – ` : ''}${day(s.closed_on)} · closed ${today ? days(between(s.closed_on, today)) + ' ago' : day(s.closed_on)}`
-        : `Expected ${day(s.expected_by)} · ${days(s.days_overdue)} late`,
-      cents: null, days: s.closed_on && today ? -between(s.closed_on, today) : -s.days_overdue,
+      // Likely quiet (D497): $0 last time and nothing since, so maybe no statement was sent. It stays
+      // until uploaded or answered "No statement this month".
+      subtitle: s.likely_quiet && range ? `${range} · maybe no statement: $0 last time, nothing since`
+        : !range ? `Expected ${day(s.expected_by)} · ${days(s.days_overdue)} late`
+        : ready ? `${range} · ready to upload${today ? ` · closed ${days(between(s.closed_on, today))} ago` : ''}`
+        : `${range} · closed ${today ? days(between(s.closed_on, today)) + ' ago' : day(s.closed_on)}`,
+      cents: null,
+      days: ready && today ? between(today, s.expected_by) : s.closed_on && today ? -between(s.closed_on, today) : -s.days_overdue,
+      facts: { status: s.status ?? 'late', closed_on: s.closed_on ?? null, period_start: s.period_start ?? null, expected_by: s.expected_by, likely_quiet: Boolean(s.likely_quiet) },
       action: { label: 'Upload', to: '/import' }, account_id: s.account_id,
     });
   }
   for (const b of live.missed_recurring ?? []) {
     out.push({
       key: `bill:${b.id}`, ref: b.expected_date, kind: 'bill', tile: 'bills', urgent: false,
-      title: `${b.name} hasn't charged`,
-      subtitle: `Expected ${day(b.expected_date)}`,
+      title: b.stopped ? `${b.name} may have stopped` : `${b.name} hasn't charged`,
+      subtitle: b.stopped ? `No charge since ${day(b.expected_date)} · end it on Recurring, or dismiss` : `Expected ${day(b.expected_date)}`,
       cents: b.expected_amount_cents ? Math.abs(b.expected_amount_cents) : null, days: today ? -between(b.expected_date, today) : null,
+      facts: { expected_date: b.expected_date },
       action: { label: 'Recurring', to: `/recurring?bill=${b.id}` }, merchant: b.name,
     });
   }
-  const unknown = live.payments_unknown?.length ?? 0;
-  if (unknown > 0) {
+  // Card payments with no bank row (D426). Only those a statement upload can still verify count, as
+  // on Review's Payments badge; the rest (no bank on file has them) are said, not counted.
+  const unknown = live.payments_unknown ?? [];
+  const waitingOn = unknown.filter((p) => p.reason === 'statement_missing' || p.reason == null).length;
+  const elsewhere = unknown.length - waitingOn;
+  if (unknown.length > 0) {
+    const pay = (n) => `${n} card ${n === 1 ? 'payment' : 'payments'}`;
     out.push({
       key: 'payments', ref: '', kind: 'payments', tile: 'review', urgent: false,
-      title: `${unknown} card ${unknown === 1 ? 'payment' : 'payments'} to match`,
-      subtitle: 'Seen on the card, not yet in a bank statement', cents: null, days: null, count: unknown,
+      title: waitingOn ? `${pay(waitingOn)} to match` : `${pay(elsewhere)} from accounts not in the app`,
+      subtitle: waitingOn
+        ? `Waiting for a bank statement${elsewhere ? ` · ${elsewhere} more from accounts not in the app` : ''}`
+        : 'No bank statement on file shows them: mark where they came from on Review',
+      cents: null, days: null, count: waitingOn,
       action: { label: 'Review', to: '/review?tab=payments' },
     });
   }
-  const review = (live.pending_review ?? []).reduce((n, r) => n + (r.count ?? 1), 0);
-  if (review > 0) {
+  // Statements uploaded and never approved (D426): one alert, counted as statements (the API sends
+  // pending_count per statement; `count` was never set, so each counted as one "row").
+  const waiting = live.pending_review ?? [];
+  if (waiting.length > 0) {
+    const rows = waiting.reduce((n, r) => n + (r.pending_count ?? 0), 0);
+    const names = [...new Set(waiting.map((r) => r.account_name))];
     out.push({
       key: 'review', ref: '', kind: 'review', tile: 'review', urgent: false,
-      title: `${review} ${review === 1 ? 'row' : 'rows'} to review`, subtitle: 'From a statement you uploaded', cents: null, days: null, count: review,
-      action: { label: 'Review', to: '/review' },
+      title: `${waiting.length} ${waiting.length === 1 ? 'statement' : 'statements'} to approve`,
+      subtitle: `${rows} ${rows === 1 ? 'row' : 'rows'} not saved yet · ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`,
+      cents: null, days: null, count: waiting.length,
+      action: { label: 'Review', to: waiting.length === 1 ? `/import?open=${waiting[0].batch_id}` : '/review?tab=statements' },
     });
   }
   for (const c of live.new_recurring ?? []) {
@@ -179,6 +204,7 @@ export function needsYou(live, today = '') {
       title: `${named(u.account_name, u.mask)}: ${u.pct}% of ${u.manual ? 'your' : 'its'} limit used`,
       subtitle: `${formatMoney(u.used_cents)} of ${formatMoney(u.limit_cents)} · statement closing ${day(u.period_end)}`,
       cents: null, days: null, action: { label: 'Card', to: `/cards?account=${u.account_id}` }, account_id: u.account_id,
+      facts: { pct: u.pct, used_cents: u.used_cents, limit_cents: u.limit_cents, period_end: u.period_end },
     });
   }
   // A card spending twice its usual or more (D361).
@@ -188,6 +214,7 @@ export function needsYou(live, today = '') {
       title: `${named(j.account_name, j.mask)}: spending ${j.ratio}× usual`,
       subtitle: `${formatMoney(j.spend_cents)} on the statement closing ${day(j.period_end)} · usually about ${formatMoney(j.usual_cents)}`,
       cents: null, days: null, action: { label: 'Card', to: `/cards?account=${j.account_id}` }, account_id: j.account_id,
+      facts: { ratio: j.ratio, spend_cents: j.spend_cents, usual_cents: j.usual_cents, period_end: j.period_end },
     });
   }
   out.push(...termsItems(live.card_terms_changed), ...noticeItems(live.terms_notices, today));
@@ -242,6 +269,90 @@ export function comingUp({ accounts = [], bills = [], loans = [], today, horizon
     groups.get(it.date).items.push(it);
   }
   return [...groups.values()];
+}
+
+/**
+ * Statements closing soon (D442), for "Coming up" on Alerts: soonest first, each with the
+ * day it closes and the day it should be ready to upload.
+ * @returns [{ key, account_id, title, subtitle, closes_on, label }]
+ */
+export function upcomingStatements(live, today) {
+  return (live?.upcoming_statements ?? []).map((s) => {
+    const n = between(today, s.closed_on);
+    const closes = n < 0 ? `Closed ${day(s.closed_on)}` : n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : `Closes ${day(s.closed_on)}`;
+    return {
+      key: `upcoming:${s.account_id}`, account_id: s.account_id, closes_on: s.closed_on, ready_on: s.ready_on,
+      title: named(s.account_name, s.mask),
+      subtitle: `${closes} · ready to upload about ${day(s.ready_on)}`,
+      label: n < 0 ? 'posting' : n === 0 ? 'today' : `in ${days(n)}`,
+    };
+  });
+}
+
+/**
+ * The Alerts inbox (D443): one card's "% of limit used" and "spending × usual" become one
+ * "card health" item (its `parts` are the alerts it stands for, so snoozing it answers both),
+ * then everything in five groups, in order:
+ *   now    late, urgent, due within a day, or a statement ready to upload
+ *   week   due in the next seven days
+ *   later  further off
+ *   soon   statements closing in the next two weeks (D444), from upcomingStatements
+ *   todo   no date but something to do (match payments, approve statements, confirm a bill)
+ *   look   worth a look: card health, terms
+ * Within a group, soonest first, then as needsYou ranked them.
+ * @returns [{ key, label, items }]
+ */
+export function inboxGroups(items = [], upcoming = [], today = '') {
+  const merged = [];
+  const health = new Map();
+  for (const i of items) {
+    if ((i.kind === 'usage' || i.kind === 'spend') && i.account_id != null) {
+      const h = health.get(i.account_id) ?? { parts: [] };
+      h.parts.push(i);
+      health.set(i.account_id, h);
+      if (h.parts.length === 1) merged.push(h);
+    } else merged.push(i);
+  }
+  const out = merged.map((i) => {
+    if (!i.parts) return i;
+    if (i.parts.length === 1) return { ...i.parts[0], parts: i.parts };
+    const use = i.parts.find((p) => p.kind === 'usage');
+    const spend = i.parts.find((p) => p.kind === 'spend');
+    const name = (use ?? spend).title.replace(/:.*$/, '');
+    return {
+      ...use, key: `health:${use.account_id}`, kind: 'health', parts: i.parts,
+      title: `${name}: ${use.facts.pct}% of limit · spending ${spend.facts.ratio}× usual`,
+      subtitle: `${formatMoney(use.facts.used_cents)} of ${formatMoney(use.facts.limit_cents)} · ${formatMoney(spend.facts.spend_cents)} spent, usually about ${formatMoney(spend.facts.usual_cents)}`,
+      urgent: use.urgent || spend.urgent,
+      facts: { ...spend.facts, ...use.facts },
+    };
+  });
+  const group = (i) => {
+    if (i.kind === 'upcoming') return 'soon';
+    if (i.urgent || (i.days != null && i.days <= 1 && i.tile) || (i.kind === 'statement' && i.facts?.status === 'ready')) return 'now';
+    if (!i.tile) return 'look';
+    if (i.days == null) return 'todo';
+    return i.days <= 7 ? 'week' : 'later';
+  };
+  // Statements closing soon are the Upload tile's too (D444): each its own entry, to upload early or
+  // see when it'll be ready. Nothing to answer, so no snooze; they count under no tile.
+  for (const u of upcoming) {
+    out.push({
+      key: u.key, kind: 'upcoming', tile: 'upload', urgent: false, account_id: u.account_id,
+      title: `${u.title} statement`, subtitle: u.subtitle, cents: null,
+      days: today && u.ready_on ? Math.max(0, between(today, u.ready_on)) : null,
+      facts: { closes_on: u.closes_on, ready_on: u.ready_on }, action: { label: 'Upload', to: '/import' },
+    });
+  }
+  const LABELS = { now: 'Act now', week: 'This week', later: 'Later', soon: 'Upcoming uploads', todo: 'To do', look: 'Worth a look' };
+  const order = new Map(out.map((i, n) => [i.key, n]));
+  return Object.entries(LABELS)
+    .map(([key, label]) => ({
+      key, label,
+      items: out.filter((i) => group(i) === key)
+        .sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity) || order.get(a.key) - order.get(b.key)),
+    }))
+    .filter((g) => g.items.length > 0);
 }
 
 /**

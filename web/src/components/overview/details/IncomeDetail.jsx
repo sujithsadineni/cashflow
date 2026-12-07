@@ -3,6 +3,9 @@ import { MiniTrend } from '../MiniTrend';
 import { PersonAvatar } from '../../ui/PersonAvatar';
 import { DetailDialog, ShowMore } from '../../ui/DetailDialog';
 import { MerchantAvatar } from '../../ui/MerchantAvatar';
+import { CategoryGlyph } from '../../../lib/categories/category-icons';
+import { defaultIconFor } from '../../../lib/categories/category-icon-keys';
+import { useDesign } from '../../../hooks/use-design';
 
 /**
  * The Income card's drill-down. Renamed from "Salary" because that
@@ -44,7 +47,7 @@ function PersonSalaryRow({ person, avatarPerson, lines }) {
           <PersonAvatar person={avatarPerson ?? person} size={28} />
           <span className="text-ink">{maskName(person.name)}</span>
         </div>
-        <span className="font-mono text-lg text-earn tnum">{formatMoney(person.salary_cents)}</span>
+        <span className={`font-mono text-lg tnum ${person.salary_cents ? 'text-earn' : 'text-muted'}`}>{formatMoney(person.salary_cents)}</span>
       </div>
 
       <div className="mt-2.5 space-y-1">
@@ -99,6 +102,7 @@ const OTHER_INCOME_ICONS = {
 const firstName = (name) => name.trim().split(/\s+/)[0];
 
 function OtherIncomeCard({ row }) {
+  const vivid = useDesign().design === 'vivid';
   const isZelle = !row.merchant && row.category_name?.startsWith('Zelle from ');
   const contact = row.contact_id ? { id: row.contact_id, name: row.contact_name, nickname: row.contact_nickname, image_path: row.contact_image_path } : null;
   const label = contact
@@ -111,8 +115,9 @@ function OtherIncomeCard({ row }) {
         {isZelle ? (
           <MerchantAvatar description={row.description} size={32} />
         ) : (
-          <span className="flex size-7 items-center justify-center rounded-full bg-band text-base">
-            {OTHER_INCOME_ICONS[row.category_name] ?? '💰'}
+          <span className="flex size-7 items-center justify-center rounded-full bg-band text-base text-muted">
+            {/* Emoji are Vivid's; Classic and Glass draw the category's own glyph (D493). */}
+            {vivid ? OTHER_INCOME_ICONS[row.category_name] ?? '💰' : <CategoryGlyph iconKey={row.category_icon_key ?? defaultIconFor(row.category_name ?? '')} size={16} />}
           </span>
         )}
         <span className="font-mono text-sm tnum text-earn">{formatMoney(row.amount_cents)}</span>

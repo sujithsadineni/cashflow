@@ -236,6 +236,8 @@ function parseTransactionLines(text, { issuer, cleanMerchantName }) {
   // Repeats set aside, not lost (D340): two genuinely identical credits can print one after the
   // other ("FRAUD CREDIT … -$9.04" twice), and the printed total is what tells the two apart.
   const repeats = [];
+  // The charge just read: the store's phone can follow on the next line (D473).
+  let justRead = null;
 
   for (const line of lines) {
     const normalized = line.replace(/\s+/g, ' ');
@@ -277,6 +279,11 @@ function parseTransactionLines(text, { issuer, cleanMerchantName }) {
       // Except one: Amex often prints "Amex Offer Credit" on its own line
       // under the merchant ("GROUPON 07/24/26 -$10.00", "CHICAGO", "Amex
       // Offer Credit"), and that makes the credit above it cashback (D303).
+      // The store's own phone, printed right under its charge ("+16505434800"): kept on the
+      // printed text, where the Location reads it to find the store (D473). Not the description,
+      // so a row reads and dedupes exactly as before.
+      if (justRead && /^\+?1?\d{10}$/.test(line.trim())) justRead.raw_text = `${justRead.raw_text}\n${line.trim()}`;
+      justRead = null;
       const last = rows.at(-1);
       if (section === 'credits' && last?.section === 'credits' && AMEX_OFFER_PATTERN.test(line)) {
         Object.assign(last, { txn_type: 'cashback', suggested_category: 'Cashback', raw_text: `${last.raw_text}\n${line}` });
@@ -296,7 +303,7 @@ function parseTransactionLines(text, { issuer, cleanMerchantName }) {
     const amount_cents = -parseMoney(moneyMatch[0]);
 
     const { txn_type, category } = classifySectionLine(section, description);
-    (repeat ? repeats : rows).push({
+    (repeat ? repeats : rows).push(justRead = {
       posted_date,
       description,
       merchant: section === 'interest' || section === 'fees' ? issuer : cleanMerchantName(description),

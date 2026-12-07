@@ -23,6 +23,7 @@ import { fillNicknames } from '../../statements/nicknames-run.js';
 import { matchNewTransactions, getSuggestions } from '../recurring.js';
 import { flagOrFixMerchants } from '../../review/merchant-review.js';
 import { fileSpenders } from '../../statements/spender-run.js';
+import { trackBalanceTransfers } from '../loans.js';
 
 const router = Router();
 export { router as approveRouter };
@@ -42,7 +43,7 @@ const normalizeDescription = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, 
  * Counted over all of the batch's rows by id, so approving in parts gives
  * the same answer as approving all.
  */
-async function dedupeHashes(client, batch) {
+export async function dedupeHashes(client, batch) {
   const { rows } = await client.query(
     `SELECT id, posted_date, amount_cents, description FROM staged_transaction
       WHERE import_batch_id = $1 AND posted_date IS NOT NULL AND amount_cents IS NOT NULL AND description IS NOT NULL
@@ -317,7 +318,10 @@ router.post('/:id/approve', validate(approveSchema), async (req, res, next) => {
       const newBills = approvedIds.length
         ? (await getSuggestions()).filter((s) => s.charges?.some((c) => fresh.has(c.id))).map((s) => s.name)
         : [];
+      // A balance transfer this statement shows, tracked as a loan at once (D479).
+      const loansAdded = await trackBalanceTransfers(batch.account_id);
       follow_up = {
+        loans_added: loansAdded.map((l) => l.name),
         review_added: review.added,
         payments_verified: summary.newly_verified,
         payments_named: summary.newly_named,

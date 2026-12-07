@@ -42,6 +42,7 @@ const FLOWS = {
       { key: 'frex', label: 'Frex' },
       { key: 'tribe', label: 'Tribe' },
       { key: 'crobo', label: 'Crobo' },
+      { key: 'icici', label: 'ICICI Bank' },
       { key: 'other', label: 'Other' },
     ],
     noun: ['transfer', 'transfers'],
@@ -49,6 +50,8 @@ const FLOWS = {
     sinceLabel: 'Sent since',
     empty: 'Nothing sent to India this year.',
     note: 'Money sent home to India, by the service that carried it, from the transactions you filed under Transfer to India.',
+    // The services from the most sent to the least, each with its logo (owner's request, Nov 16).
+    byAmount: true,
   },
 };
 
@@ -88,6 +91,7 @@ export function FlowDetail({ flow, month, onClose }) {
                 onClose={onClose}
                 noun={f.noun}
                 outTone="ink"
+                byAmount={f.byAmount}
               />
             </>
           ) : <Loading />,

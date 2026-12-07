@@ -27,6 +27,7 @@
 import { audit } from '../core/audit.js';
 import { brandAtStart } from '../../../web/src/lib/transactions/merchant-logos.js';
 import { PREFIX } from '../merchants/merchant-learning.js';
+import { SUB_BRAND_NAMES } from '../merchants/sub-brands.js';
 
 const normalize = (s) => (s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const tokenize = (s) => {
@@ -126,7 +127,19 @@ export function matchMerchant(transaction, canonicalMerchants) {
     if (entry.name === merchant) continue;
     const a = norm, b = normalize(entry.name);
     if (a.length < 4 || b.length < 4) continue; // too short to trust a substring match
-    if (a !== b && (a.includes(b) || b.includes(a)) && entry.count > (transaction.ownCount ?? 0)) {
+    // A brand's product (Uber Eats, Cinemark Movie Club) and a different company (American
+    // Express, Express) are apart on purpose (D420), never "similar".
+    const products = SUB_BRAND_NAMES.has(merchant.toLowerCase()) || SUB_BRAND_NAMES.has(entry.name.toLowerCase());
+    // The longer name being a known brand the shorter isn't: a different company, not a variant.
+    const [longer, shorter] = merchant.length >= entry.name.length ? [merchant, entry.name] : [entry.name, merchant];
+    const brand = brandAtStart(longer)?.domain;
+    if (products || (brand && brand !== brandAtStart(shorter)?.domain)) continue;
+    // Similar means one is the other with words added at the end ("Ross Stores", "Ross") or one short
+    // code in front ("Atl Panda Express"), not any name that happens to contain another (D420):
+    // "Panda Express" isn't the Express store, nor "Blink Charging" a "Charging".
+    const [long, short] = a.length >= b.length ? [a, b] : [b, a];
+    const variant = long.startsWith(`${short} `) || new RegExp(`^[a-z]{1,3} ${short.replace(/[^a-z0-9 ]/g, '')}$`).test(long);
+    if (a !== b && variant && entry.count > (transaction.ownCount ?? 0)) {
       return { action: 'flag', merchant: entry.name, reason: `Similar to the existing merchant "${entry.name}"` };
     }
   }

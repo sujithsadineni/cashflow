@@ -114,10 +114,10 @@ export function WhereItsGoing({ month, people = [], span = 'month', className = 
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <h3 className="text-base font-medium text-ink">Where it&apos;s going</h3>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <div className="w-40"><Dropdown value={design} onChange={choose(setDesign, 'design')} options={DESIGNS} aria-label="Design" /></div>
-          {design === 'pebbles' && <div className="w-40"><Dropdown value={style} onChange={choose(setStyle, 'style')} options={STYLES} aria-label="Pebble style" /></div>}
+          <div className="w-40 text-sm"><Dropdown value={design} onChange={choose(setDesign, 'design')} options={DESIGNS} aria-label="Design" /></div>
+          {design === 'pebbles' && <div className="w-40 text-sm"><Dropdown value={style} onChange={choose(setStyle, 'style')} options={STYLES} aria-label="Pebble style" /></div>}
           {people.length > 1 && (
-            <div className="w-44"><Dropdown value={person} onChange={(v) => { setPerson(v); setPicked(null); setMerchant(null); setFamily(null); }} options={personOptions} aria-label="Person" /></div>
+            <div className="w-44 text-sm"><Dropdown value={person} onChange={(v) => { setPerson(v); setPicked(null); setMerchant(null); setFamily(null); }} options={personOptions} aria-label="Person" /></div>
           )}
         </div>
       </div>

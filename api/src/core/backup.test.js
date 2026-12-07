@@ -9,9 +9,13 @@ test('dump names sort by time, and only the newest 30 are kept', () => {
   assert.deepEqual(toPrune(names.slice(0, 5)), []);
 });
 
-test('a backup is due with none yet, or once the last is a day old', () => {
-  const now = Date.parse('2026-10-09T18:00:00Z');
+test('a backup is due with none yet, or once the last was on an earlier day (D432)', () => {
+  const at = (y, m, d, h, min = 0) => new Date(y, m - 1, d, h, min).getTime(); // this computer's time
+  const now = at(2026, 11, 5, 10, 58);
   assert.equal(isDue(null, now), true);
-  assert.equal(isDue('2026-10-09T06:00:00Z', now), false);
-  assert.equal(isDue('2026-10-08T17:59:00Z', now), true);
+  assert.equal(isDue(new Date(at(2026, 11, 5, 8, 0)).toISOString(), now), false, 'already today');
+  assert.equal(isDue(new Date(at(2026, 11, 4, 10, 59)).toISOString(), now), true, 'yesterday, under 24 hours ago: due');
+  assert.equal(isDue(new Date(at(2026, 11, 4, 23, 59)).toISOString(), at(2026, 11, 5, 0, 1)), true, 'just past midnight');
+  assert.equal(isDue('2999-01-01T00:00:00Z', now), true, 'a future date is not a backup: due');
+  assert.equal(isDue('garbage', now), true, 'an unreadable date: due');
 });

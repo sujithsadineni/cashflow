@@ -27,6 +27,11 @@
 const DAY = 86_400_000;
 export const BEFORE_DAYS = 6;
 export const AFTER_DAYS = 5;
+// Up to two weeks after the bank sent it (D425): a payment the card advanced and then reversed
+// (Zolve), or one whose bank row names the card's issuer, both sides naming each other (Zolve took
+// 7, 8 and 10 days). A match that late always scores below one inside the usual window.
+export const ADVANCED_BEFORE_DAYS = 14;
+const LATE = 10;
 
 const utc = (iso) => {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
@@ -40,7 +45,8 @@ const ISSUER_NAMES = [
   [/american express|amex/i, /amex|american express/i, 'American Express'],
   [/barclays/i, /barclay/i, 'Barclays'],
   [/goldman|apple/i, /apple ?card|gsbank|goldman/i, 'Apple Card'],
-  [/bank of america|^bofa$/i, /bank of america|\bbofa\b|\bboa\b/i, 'Bank of America'],
+  // "Online Banking payment to CRD 5203": Bank of America paying its own card, by its last 4.
+  [/bank of america|^bofa$/i, /bank of america|\bbofa\b|\bboa\b|banking payment to crd \d{4}|scheduled payment to crd \d{4}/i, 'Bank of America'],
   [/chase/i, /chase/i, 'Chase'],
   [/bilt/i, /bilt/i, 'Bilt'],
   [/zolve/i, /zolve/i, 'Zolve'],
@@ -70,8 +76,21 @@ export function namesIssuer(description, issuer) {
   return word.length >= 3 && new RegExp(`\\b${word.replace(/[^a-z0-9]/gi, '')}`, 'i').test(description ?? '');
 }
 
-const looksLikeBill = (t, issuer) =>
-  namesIssuer(t.description, issuer) || t.txn_type === 'payment' || t.txn_type === 'transfer' || t.category_name === 'Card Payment';
+/** The card's last 4 a bank line prints ("payment to CRD 5202"), or null. */
+export const printedCard = (description) => description?.match(/\bto crd (\d{4})\b/i)?.[1] ?? null;
+
+/**
+ * Can this bank row be this card's bill? It names the card's issuer, or is typed or filed as a
+ * payment. Never when it names another issuer (an Amex payment is no Zolve bill, whatever its
+ * amount), nor when it prints another card's last 4 (`masks`: every number the card has had).
+ */
+export const looksLikeBill = (t, issuer, masks = null) => {
+  const named = issuerNamedBy(t.description);
+  if (named && issuer && named !== issuerKey(issuer)) return false;
+  const crd = printedCard(t.description);
+  if (crd && masks?.length && !masks.includes(crd)) return false;
+  return namesIssuer(t.description, issuer) || t.txn_type === 'payment' || t.txn_type === 'transfer' || t.category_name === 'Card Payment';
+};
 
 const isAutopay = (t) => /autopay/i.test(t.description ?? '');
 
@@ -181,7 +200,9 @@ export function matchPayments({ payments, bankRows, bankAccounts, taken = [] }) 
   const used = new Set(taken);
   const set = (p, m) => result.set(p.id, { card_transaction_id: p.id, bank_transaction_id: null, reason: null, part_ids: [], ...m });
   const offset = (r, p) => (utc(r.posted_date) - utc(p.posted_date)) / DAY;
-  const inWindow = (r, p) => offset(r, p) >= -BEFORE_DAYS && offset(r, p) <= AFTER_DAYS;
+  const late = (r, p) => offset(r, p) < -BEFORE_DAYS;
+  const inWindow = (r, p) => offset(r, p) <= AFTER_DAYS
+    && offset(r, p) >= -(p.advanced || namesIssuer(r.description, p.issuer) ? ADVANCED_BEFORE_DAYS : BEFORE_DAYS);
 
   // 1. One bank row. Best pairs first, each row used once; an equal tie is ambiguous.
   const byAmount = new Map();
@@ -192,8 +213,8 @@ export function matchPayments({ payments, bankRows, bankAccounts, taken = [] }) 
   const options = new Map();
   for (const p of payments) {
     options.set(p.id, (byAmount.get(-p.amount_cents) ?? [])
-      .filter((r) => inWindow(r, p) && looksLikeBill(r, p.issuer) && !isZelleOut(r))
-      .map((r) => ({ r, score: (namesIssuer(r.description, p.issuer) ? 0 : 10) + Math.abs(offset(r, p)) }))
+      .filter((r) => inWindow(r, p) && looksLikeBill(r, p.issuer, p.masks) && !isZelleOut(r))
+      .map((r) => ({ r, score: (namesIssuer(r.description, p.issuer) ? 0 : 10) + Math.abs(offset(r, p)) + (late(r, p) && !p.advanced ? LATE : 0) }))
       .sort((a, b) => a.score - b.score || a.r.id - b.r.id));
   }
   const pairs = payments.flatMap((p) => options.get(p.id).map((o) => ({ p, ...o }))).sort((a, b) => a.score - b.score || a.p.id - b.p.id);

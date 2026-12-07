@@ -5,11 +5,11 @@ import { txnName } from '../../lib/transactions/txn-name';
 import { describeAction, describeDetail } from '../../lib/activity/activity-format';
 import { activityGlyph } from '../../lib/activity/activity-glyphs';
 import { ACTIVITY_GLYPHS } from '../../lib/activity/glass-activity-glyphs';
-import { paymentExplanation, linkedDisplay, rowMark } from '../../lib/transactions/payment-source';
+import { paymentExplanation, linkedDisplay } from '../../lib/transactions/payment-source';
 import { TXN_TYPE_CHOICES, blankChoice, categoryChoices } from '../../lib/categories/dropdown-choices';
 import { Dropdown } from '../ui/Dropdown';
-import { MerchantAvatar } from '../ui/MerchantAvatar';
-import { MarkedAvatar, PaymentMark } from '../ui/PaymentMark';
+import { PaymentMark } from '../ui/PaymentMark';
+import { RowAvatar } from './RowAvatar';
 import { transferName, transferExplanation, TRANSFER_MARK } from '../../lib/transactions/transfer-link';
 import { Tile, Chevron } from '../settings/glass-ui';
 import { useWide } from '../../hooks/use-wide';
@@ -19,7 +19,11 @@ import { spenderNote } from '../../lib/transactions/spender';
 import { accountShort } from '../../lib/transactions/txn-name';
 import { ListSkeleton, Loading } from '../ui/Loading';
 import { TxnName } from './TxnName';
+import { PlaceField, PersonField } from './RowEditors';
 import { Pager } from '../ui/Pager';
+import { SYSTEM } from '../../lib/app/apple-colors';
+import { SelectAll, SelectRow } from './TableHead';
+import { ariaSort } from '../../lib/transactions/table-sort';
 
 /**
  * Glass Transactions (D251). The same data, filters and edits as
@@ -55,13 +59,6 @@ const typeNote = (t) => {
 
 /* -------------------------------- detail -------------------------------- */
 
-/** "Wed, Sep 17", with the year when it isn't this year. */
-const longDate = (iso) => {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  const date = new Date(y, m - 1, d);
-  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(y !== new Date().getFullYear() && { year: 'numeric' }) });
-};
-
 /** The history card (the 30%): every edit with its Activity glyph, or a calm "never edited". */
 function HistoryCard({ t, lookup }) {
   const [history, setHistory] = useState(null);
@@ -83,7 +80,7 @@ function HistoryCard({ t, lookup }) {
         <Loading />
       ) : history.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-5 pt-2 pb-6 text-center">
-          <Tile color="#34C759" size={40}><svg width="24" height="24" viewBox="0 0 512 512">{ACTIVITY_GLYPHS['checkmark-done']}</svg></Tile>
+          <Tile color={SYSTEM.green} size={40}><svg width="24" height="24" viewBox="0 0 512 512">{ACTIVITY_GLYPHS['checkmark-done']}</svg></Tile>
           <p className="text-[15px] font-medium text-ink">Never edited</p>
           <p className="text-[13px] text-muted">Exactly as the statement printed it.</p>
         </div>
@@ -156,34 +153,17 @@ const PICK = '!inline-flex !w-auto !min-w-0 !max-w-[16rem] !border-transparent !
  * statement says and what you can change, together; editable rows are
  * blue with a chevron, the name has a pencil.
  */
-function GlassDetail({ t, categories, lookup, onRename, onRetype, onRecategorize, onChanged }) {
+function GlassDetail({ t, categories, lookup, onRename, onRetype, onRecategorize, onReassign, onPlace, onChanged }) {
   const paid = paymentExplanation(t.payment_source, t.posted_date, t.payment_target);
   const moved = transferExplanation(t.transfer_link);
-  const linked = linkedDisplay(t);
-  const title = linked ? linked.name : txnName(t) ?? t.description;
   const typeOptions = [blankChoice('None'), ...TXN_TYPE_CHOICES];
   const categoryOptions = [blankChoice('None'), ...categoryChoices(categories)];
 
   return (
     <div className="grid grid-cols-1 gap-4 px-4 pt-2 pb-5 md:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] md:pl-[4.75rem]">
       <div className="overflow-hidden rounded-[18px] border border-[var(--g-hairline)] bg-[var(--g-solid)] shadow-[0_1px_2px_rgb(0_0_0/0.05),0_18px_40px_-24px_rgb(0_0_0/0.35)]">
-        <div className="flex items-center gap-3.5 px-5 pt-4 pb-3">
-          {linked ? (
-            <MerchantAvatar merchant={linked.logo} description={linked.zelle ? 'Zelle' : t.description} txnType="payment" amountCents={t.amount_cents} clickable={false} size={48} />
-          ) : (
-            <MerchantAvatar merchant={t.merchant} description={t.description} txnType={t.txn_type} amountCents={t.amount_cents}
-              categoryName={t.category_name} categoryIconKey={t.category_icon_key} size={48} clickable={false} />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[19px] leading-tight font-bold tracking-[-0.02em] text-ink">{title}</div>
-            <div className="mt-0.5 truncate text-[13px] text-muted">{longDate(t.posted_date)}{t.place ? ` · ${t.place.label}` : ''}</div>
-          </div>
-          <div className="shrink-0 text-right">
-            <GlassAmount cents={t.amount_cents} className="block text-[26px] leading-tight font-bold tracking-[-0.02em]" />
-            <div className="text-[12px] text-muted" title={accountShort(t).full}>{accountShort(t).label}</div>
-          </div>
-        </div>
-        <div className="mx-5 rounded-[10px] bg-band px-3 py-2 font-mono text-[12px] break-words text-ink" title="As the statement printed it">{t.description}</div>
+        {/* The row above already shows the logo, name, date, place and amount (D448): the card starts with what it adds. */}
+        <div className="mx-5 mt-4 rounded-[10px] bg-band px-3 py-2 font-mono text-[12px] break-words text-ink" title="As the statement printed it">{t.description}</div>
         <div className="px-5 pt-2 pb-3" style={{ '--gs-inset': '0px' }}>
           <Line label="Name"><NameField t={t} onRename={onRename} /></Line>
           <Line label="Category">
@@ -193,13 +173,13 @@ function GlassDetail({ t, categories, lookup, onRename, onRetype, onRecategorize
             <Dropdown value={t.txn_type ?? ''} onChange={(v) => onRetype(t, v)} options={typeOptions} aria-label="Type" className={PICK} />
           </Line>
           <Line label="Account">{t.account_name}{t.account_mask && <span className="text-muted tnum">&nbsp;··{t.account_mask}</span>}</Line>
-          {t.place && t.place.title !== t.place.label && <Line label="Where">{t.place.title}</Line>}
+          {(t.txn_type === 'purchase' || t.txn_type === 'refund') && <Line label="Location"><PlaceField t={t} onPlace={onPlace} className="text-right" /></Line>}
           {/* From the printed line (D352). */}
           {t.sale_date && <Line label="Bought"><span className="tnum">{formatShortDate(t.sale_date)} · posted {formatShortDate(t.posted_date)}</span></Line>}
           {t.paid_with && <Line label="Paid with">{t.paid_with.label}{t.paid_with.source === 'you' && <span className="text-muted">&nbsp;· set by you</span>}</Line>}
           <Line label="Person">
             <span className="flex flex-col items-end">
-              {maskName(t.person_name)}
+              <PersonField t={t} people={lookup?.people} onReassign={onReassign} className={PICK} />
               {spenderNote(t) && <span className="text-[12px] text-muted tnum">{spenderNote(t)}</span>}
             </span>
           </Line>
@@ -244,16 +224,10 @@ function MerchantCell({ t, onOpenMerchant, showDate }) {
   const sub = linked ? null : t.transfer_link ? transferName(t.transfer_link) : t.place ? t.place.label : t.merchant && txnName(t) === t.merchant ? t.description : null;
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <MarkedAvatar mark={rowMark(t)}>
-        {linked ? (
-          <MerchantAvatar merchant={linked.logo} description={linked.zelle ? 'Zelle' : t.description} txnType="payment" amountCents={t.amount_cents} clickable={false} size={30} />
-        ) : (
-          <span onClick={(e) => { if (t.merchant) { e.stopPropagation(); onOpenMerchant(t.merchant); } }}>
-            <MerchantAvatar merchant={t.merchant} description={t.description} txnType={t.txn_type} amountCents={t.amount_cents}
-              categoryName={t.category_name} categoryIconKey={t.category_icon_key} size={30} clickable={Boolean(t.merchant)} />
-          </span>
-        )}
-      </MarkedAvatar>
+      {/* stopPropagation: the logo opens the merchant, not the row. */}
+      <span onClick={(e) => { if (t.merchant && !linked) e.stopPropagation(); }}>
+        <RowAvatar t={t} size={30} onOpenMerchant={onOpenMerchant} />
+      </span>
       <div className="min-w-0 flex-1">
         <span className="block truncate text-[15px] text-ink">{linked ? name : <TxnName t={t} fallback={t.description} />}</span>
         {sub && <span className="block truncate text-[12px] text-muted" title={t.description}>{sub}</span>}
@@ -266,7 +240,7 @@ function MerchantCell({ t, onOpenMerchant, showDate }) {
   );
 }
 
-function Row({ t, cols, open, onToggle, categories, lookup, handlers, zebra }) {
+function Row({ t, cols, open, onToggle, categories, lookup, handlers, zebra, selected, setSelected }) {
   const reduceMotion = useReducedMotion();
   const note = typeNote(t);
   const categoryOptions = [blankChoice('None'), ...categoryChoices(categories)];
@@ -279,10 +253,12 @@ function Row({ t, cols, open, onToggle, categories, lookup, handlers, zebra }) {
         aria-expanded={open}
         onClick={onToggle}
         onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onToggle(); } }}
-        className={`gt-row cursor-pointer border-b border-rule transition-colors ${open ? 'bg-[var(--g-selected)]' : zebra ? 'bg-band/40 hover:bg-[var(--g-hover)]' : 'hover:bg-[var(--g-hover)]'}`}
+        className={`gt-row cursor-pointer border-b border-rule transition-colors ${open || selected.has(t.id) ? 'bg-[var(--g-selected)]' : zebra ? 'bg-band/40 hover:bg-[var(--g-hover)]' : 'hover:bg-[var(--g-hover)]'}`}
       >
-        {cols.sm && <td className="py-3 pr-3 pl-4 align-middle text-[14px] text-ink tnum whitespace-nowrap">{formatShortDate(t.posted_date)}</td>}
-        <td className={`py-3 pr-4 align-middle ${cols.sm ? '' : 'pl-4'}`}><MerchantCell t={t} showDate={!cols.sm} onOpenMerchant={handlers.onOpenMerchant} /></td>
+        {/* The whole cell is the tick's: a near miss doesn't open the row. */}
+        <td className="cursor-default py-3 pl-4 align-middle" onClick={stop}><SelectRow id={t.id} selected={selected} onChange={setSelected} label={txnName(t) ?? t.description} /></td>
+        {cols.sm && <td className="py-3 pr-3 align-middle text-[14px] text-ink tnum whitespace-nowrap">{formatShortDate(t.posted_date)}</td>}
+        <td className="py-3 pr-4 align-middle"><MerchantCell t={t} showDate={!cols.sm} onOpenMerchant={handlers.onOpenMerchant} /></td>
         {cols.md && <td className="py-3 pr-3 align-middle" onClick={stop}>
           <Dropdown quiet value={t.category_id ?? ''} onChange={(v) => handlers.onRecategorize(t, v)} options={categoryOptions}
             recentKey="category" aria-label="Category" className="max-w-full text-[14px] text-ink" />
@@ -329,7 +305,7 @@ function useColumns() {
   const md = useWide('(min-width: 768px)');
   const xl = useWide('(min-width: 1280px)');
   const xxl = useWide('(min-width: 1536px)');
-  return { sm, md, xl, xxl, count: 3 + sm + md + xl + xxl };
+  return { sm, md, xl, xxl, count: 4 + sm + md + xl + xxl }; // + the tick column (D440)
 }
 
 /** The table's column widths (one table since D369; a colgroup still fixes them so the layout doesn't shift as rows load). */
@@ -340,6 +316,7 @@ const HEAD = 'sticky top-[61px] z-[2] bg-band lg:top-0';
 function MonthCols({ cols }) {
   return (
     <colgroup>
+      <col className="w-10" />
       {cols.sm && <col className="w-[4.75rem]" />}
       <col />
       {cols.md && <col className="w-44" />}
@@ -365,6 +342,7 @@ function byMonth(rows) {
 export function GlassTransactions({
   data, error, clearAll, activeFilters, filterFields,
   page, setPage, pageSize, setPageSize, categories, lookup, handlers, initialOpen,
+  sort, headFor, selected, setSelected,
 }) {
   const [open, setOpen] = useState(() => new Set(initialOpen ?? []));
   const toggle = useCallback((id) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
@@ -413,16 +391,25 @@ export function GlassTransactions({
             <MonthCols cols={cols} />
             <thead>
               <tr className="table-head text-left">
-                {cols.sm && <th className={`${HEAD} py-2.5 pl-4`}>Date</th>}
-                <th className={`${HEAD} py-2.5 pr-4 ${cols.sm ? '' : 'pl-4'}`}>Merchant</th>
-                {cols.md && <th className={`${HEAD} py-2.5 pr-3`}>Category</th>}
-                {cols.xl && <th className={`${HEAD} py-2.5 pr-3`}>Account</th>}
-                {cols.xxl && <th className={`${HEAD} py-2.5 pr-3`}>Person</th>}
-                <th className={`${HEAD} py-2.5 pr-2 text-right`}>Amount</th>
+                <th className={`${HEAD} py-2.5 pl-4`}><SelectAll rows={rows} selected={selected} onChange={setSelected} /></th>
+                {cols.sm && <th aria-sort={ariaSort(sort, 'date')} className={`${HEAD} py-2.5 pr-3`}>{headFor('date', 'Date')}</th>}
+                <th aria-sort={ariaSort(sort, 'merchant')} className={`${HEAD} py-2.5 pr-4`}>{headFor('merchant', 'Merchant')}</th>
+                {cols.md && <th aria-sort={ariaSort(sort, 'category')} className={`${HEAD} py-2.5 pr-3`}>{headFor('category', 'Category')}</th>}
+                {cols.xl && <th aria-sort={ariaSort(sort, 'account')} className={`${HEAD} py-2.5 pr-3`}>{headFor('account', 'Account')}</th>}
+                {cols.xxl && <th aria-sort={ariaSort(sort, 'person')} className={`${HEAD} py-2.5 pr-3`}>{headFor('person', 'Person')}</th>}
+                <th aria-sort={ariaSort(sort, 'amount')} className={`${HEAD} py-2.5 pr-2 text-right`}>{headFor('amount', 'Amount', 'right')}</th>
                 <th className={`${HEAD} py-2.5 pr-3`}><span className="sr-only">Open</span></th>
               </tr>
             </thead>
-            {byMonth(rows).map(({ key, list }) => {
+            {/* Sorted by anything but the date, one plain run: a month would split into pieces (D440). */}
+            {sort.key !== 'date' && (
+              <tbody>
+                {rows.map((t, i) => (
+                  <Row key={t.id} t={t} cols={cols} open={open.has(t.id)} onToggle={() => toggle(t.id)} categories={categories} lookup={lookup} handlers={handlers} zebra={i % 2 === 1} selected={selected} setSelected={setSelected} />
+                ))}
+              </tbody>
+            )}
+            {sort.key === 'date' && byMonth(rows).map(({ key, list }) => {
               const sums = data.months?.[key];
               return (
                 <tbody key={key} aria-label={monthLabel(key)}>
@@ -439,7 +426,7 @@ export function GlassTransactions({
                     </th>
                   </tr>
                   {list.map((t, i) => (
-                    <Row key={t.id} t={t} cols={cols} open={open.has(t.id)} onToggle={() => toggle(t.id)} categories={categories} lookup={lookup} handlers={handlers} zebra={i % 2 === 1} />
+                    <Row key={t.id} t={t} cols={cols} open={open.has(t.id)} onToggle={() => toggle(t.id)} categories={categories} lookup={lookup} handlers={handlers} zebra={i % 2 === 1} selected={selected} setSelected={setSelected} />
                   ))}
                 </tbody>
               );

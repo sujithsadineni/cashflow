@@ -20,7 +20,7 @@ export function readHealth(outcome) {
     };
   }
   // Only the API's own 503 says the database is down. Anything else (the
-  // Vite proxy's 502 when nothing is listening on :4000) is the API down.
+  // Vite proxy's 502 when nothing is listening on :4010) is the API down.
   if (outcome.status === 503 && outcome.body?.status === 'error') return { api: 'ok', db: 'down' };
   return { api: 'down', db: 'unknown' };
 }

@@ -115,6 +115,9 @@ const STOP_PHRASES = [/^Year-to-date summary/i];
 // transaction, and the placeholder doesn't even have a real date.
 const SKIP_LINE_PATTERNS = [/^Date\s+Description\s+Amount$/i, /^-\s+\$0\.00$/, /^Page \d+ of \d+$/i];
 
+// Every page's legal footer starts with this sentence.
+const PAGE_FOOTER = /^Cardless Inc\. is the servicer of the Bilt Cards/i;
+
 // A real TOTAL line closes out whichever section was open.
 const SECTION_END_PATTERNS = [/^Total (payments and credits|new charges|fees charged|interest) /i];
 
@@ -130,8 +133,14 @@ function parseTransactionLines(text, { issuer, cleanMerchantName }) {
   const rows = [];
   let section = null;
   let lastRow = null;
+  // A page that ends mid-section: its footer and the next page's banner (holder, card, email,
+  // period) aren't the last row's address. Skip them until the next dated line (D439).
+  let pageBreak = false;
 
   for (const line of lines) {
+    if (PAGE_FOOTER.test(line)) { pageBreak = true; continue; }
+    if (pageBreak && ![TXN_LINE, ...SECTION_END_PATTERNS, ...SECTION_HEADERS.map(([p]) => p)].some((p) => p.test(line))) continue;
+    pageBreak = false;
     if (SKIP_LINE_PATTERNS.some((p) => p.test(line))) continue;
     if (SECTION_END_PATTERNS.some((p) => p.test(line))) {
       section = null;

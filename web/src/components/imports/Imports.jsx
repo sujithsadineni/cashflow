@@ -4,13 +4,16 @@ import { useDesign } from '../../hooks/use-design';
 import { api, formatMoney } from '../../api';
 import { useConfirm } from '../../hooks/use-confirm';
 import { MerchantAvatar } from '../ui/MerchantAvatar';
-import { Button, PageTitle } from '../ui/Form';
+import { Button, PageTitle, Segmented } from '../ui/Form';
 import { StatusPill, BatchGlyph, LockedRow, FailedStrip, ReadReport, ErrorBanner, ClaudeOffer } from './BatchParts';
 import { UnlockPopover } from './UnlockPopover';
 import { ConfirmCardPopover } from './ConfirmCardPopover';
 import { PRIMARY, QUIET, DESTRUCTIVE } from './batch-buttons';
 import { Review } from '../review/Review';
 import { ReadingStages } from './ReadingStages';
+import { SheetRail, BatchSummary } from './SheetRail';
+import { Queue } from '../upload-studio/Scene';
+import { friendlyStop } from '../../lib/imports/friendly-stop';
 import { AccountFilter } from '../ui/AccountFilter';
 import { AccountFilterBar } from '../ui/AccountFilters';
 import { useAccountFilters } from '../../lib/cards/account-filters';
@@ -83,17 +86,17 @@ const needsPassword = (batch) =>
  * Claude never runs from here. If the free parser doesn't know the
  * bank, the page asks first, under the reading boxes (D325).
  */
-function DropZone({ fileRef, fileName, onFileChosen, onUpload, uploading, rail }) {
+function DropZone({ fileRef, fileName, onFileChosen, onUpload, uploading, rail, multiple = false }) {
   const [dragOver, setDragOver] = useState(false);
 
   function acceptFiles(fileList) {
-    const file = fileList?.[0];
-    if (!file) return;
-    // Puts the dropped file onto the same hidden <input> upload() reads.
+    const files = [...(fileList ?? [])];
+    if (files.length === 0) return;
+    // Puts the dropped file (every one, in the New style) onto the same hidden <input> upload() reads.
     const transfer = new DataTransfer();
-    transfer.items.add(file);
+    for (const file of multiple ? files : files.slice(0, 1)) transfer.items.add(file);
     fileRef.current.files = transfer.files;
-    onFileChosen(file.name);
+    onFileChosen(transfer.files.length > 1 ? `${transfer.files.length} statements` : files[0].name);
   }
 
   return (
@@ -130,9 +133,9 @@ function DropZone({ fileRef, fileName, onFileChosen, onUpload, uploading, rail }
           </motion.span>
           <span className="min-w-0">
             <span className="block text-base text-ink md:truncate">
-              {fileName ?? (dragOver ? 'Drop it here' : 'Drop a statement, PDF or CSV, or click to browse')}
+              {fileName ?? (dragOver ? 'Drop it here' : multiple ? 'Drop statements, PDF or CSV, or click to browse' : 'Drop a statement, PDF or CSV, or click to browse')}
             </span>
-            <span className="block text-sm text-muted">Read free on your computer. Nothing leaves this machine.</span>
+            <span className="block text-sm text-muted">Read free on your computer · nothing leaves this machine{multiple ? ' · several at once is fine' : ''}</span>
           </span>
         </button>
 
@@ -157,7 +160,7 @@ function DropZone({ fileRef, fileName, onFileChosen, onUpload, uploading, rail }
       )}
       </AnimatePresence>
       {/* Stays mounted under the rail: upload() reads the file from it. */}
-      <input ref={fileRef} type="file" accept=".pdf,.csv" className="hidden" onChange={(e) => acceptFiles(e.target.files)} />
+      <input ref={fileRef} type="file" accept=".pdf,.csv" multiple={multiple} className="hidden" onChange={(e) => acceptFiles(e.target.files)} />
     </motion.div>
   );
 }
@@ -172,7 +175,7 @@ function DropZone({ fileRef, fileName, onFileChosen, onUpload, uploading, rail }
  * outside the card entirely, disconnected from its own header and
  * redundant with the "Close" text link still inside it.
  */
-function BatchCard({ still, onAccountConfirmed, batch, label, isOpen, onToggleOpen, onCloseModal, parsingId, onParse, onDelete, report, categories, accounts, people, onApproved, reveal, rail, glow, onUnlock, pickOther, onReadWithClaude, onFocusRow, onReadProgress, pageBeside = false, aside = null, onFinished, printed = null, onFocusFigure, litFigure = null }) {
+function BatchCard({ friendly = false, still, onAccountConfirmed, batch, label, isOpen, onToggleOpen, onCloseModal, parsingId, onParse, onDelete, report, categories, accounts, people, onApproved, reveal, rail, glow, onUnlock, pickOther, onReadWithClaude, onFocusRow, onReadProgress, pageBeside = false, aside = null, onFinished, printed = null, onFocusFigure, litFigure = null }) {
   const isParsing = parsingId === batch.id;
   const confirm = useConfirm();
   const lockRef = useRef(null); // a locked PDF's password popup hangs from its lock (D325)
@@ -208,9 +211,9 @@ function BatchCard({ still, onAccountConfirmed, batch, label, isOpen, onToggleOp
   ].filter(Boolean);
 
   const body = (
-    <CardBody batch={batch} isParsing={isParsing} locked={locked} busy={busy} onParse={onParse} canClaude={canClaude} onReadWithClaude={onReadWithClaude}
+    <CardBody friendly={friendly} batch={batch} isParsing={isParsing} locked={locked} busy={busy} onParse={onParse} canClaude={canClaude} onReadWithClaude={onReadWithClaude}
       rail={rail} report={report} reviewOpen={reviewOpen} aside={aside}
-      replay={replay} reviewProps={{ reveal: reveal || replay > 0, reading: isParsing, onFinished, hideReplay: Boolean(onCloseModal), categories, accounts, people, onApproved, onAccountConfirmed, pickOther, onFocusRow, onReadProgress, pageBeside, printed, onFocusFigure, litFigure }} />
+      replay={replay} reviewProps={{ fill: Boolean(aside), reveal: reveal || replay > 0, reading: isParsing, onFinished, hideReplay: Boolean(onCloseModal), categories, accounts, people, onApproved, onAccountConfirmed, pickOther, onFocusRow, onReadProgress, pageBeside, printed, onFocusFigure, litFigure }} />
   );
 
   return (
@@ -272,7 +275,9 @@ function BatchCard({ still, onAccountConfirmed, batch, label, isOpen, onToggleOp
       {aside ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,4fr)_minmax(0,6fr)] border-t border-rule">
           <div className="min-h-0 border-r border-rule bg-band/60">{aside}</div>
-          <div className="min-h-0 overflow-y-auto">{body}</div>
+          {/* A column of its own height (D433): the review inside fills it, its rows scrolling between
+              the statement's figures and the approve bar. Anything above the review scrolls with it. */}
+          <div className="flex min-h-0 flex-col overflow-y-auto">{body}</div>
         </div>
       ) : body}
     </div>
@@ -280,11 +285,11 @@ function BatchCard({ still, onAccountConfirmed, batch, label, isOpen, onToggleOp
 }
 
 /** What's under the card's header: what went wrong, the reading boxes, how it was read, the rows. */
-function CardBody({ batch, isParsing, locked, busy, onParse, canClaude, onReadWithClaude, rail, report, reviewOpen, aside, replay, reviewProps }) {
+function CardBody({ friendly = false, batch, isParsing, locked, busy, onParse, canClaude, onReadWithClaude, rail, report, reviewOpen, aside, replay, reviewProps }) {
   return (
     <>
       {batch.status === 'FAILED' && !isParsing && !locked && (
-        <FailedStrip message={batch.error_message} busy={busy} onRetry={() => onParse()} onClaude={canClaude ? onReadWithClaude : null} />
+        <FailedStrip message={friendly ? friendlyStop(batch.error_message) : batch.error_message} busy={busy} onRetry={() => onParse()} onClaude={canClaude ? onReadWithClaude : null} />
       )}
 
       {rail && <div className="border-t border-rule px-4 py-4 sm:px-5">{rail}</div>}
@@ -292,7 +297,7 @@ function CardBody({ batch, isParsing, locked, busy, onParse, canClaude, onReadWi
       <ReadReport report={report} />
 
       {reviewOpen && (
-        <div className={`px-4 pb-4 sm:px-5 ${aside ? '' : 'border-t border-rule'}`}>
+        <div className={aside ? 'flex min-h-[24rem] flex-1 flex-col px-4 sm:px-5' : 'border-t border-rule px-4 pb-4 sm:px-5'}>
           <Review key={replay} batchId={batch.id} {...reviewProps} />
         </div>
       )}
@@ -377,11 +382,20 @@ export function Imports({ accounts, people, categories, onChange }) {
   // fileName, fileType, size, uploaded, facts?, report?, error? }. One at a time, like parsingId.
   const [reading, setReading] = useState(null);
   const settle = useRef(null);
+  // Old or New (owner's request, Nov 25): the New style's sheet, several files at once and plain
+  // words when a read stops, side by side with the old boxes until the owner picks one. Per browser.
+  const [importStyle, setImportStyleState] = useState(() => { try { return localStorage.getItem('cashflow_import_style') ?? 'old'; } catch { return 'old'; } });
+  const setImportStyle = (value) => { setImportStyleState(value); try { localStorage.setItem('cashflow_import_style', value); } catch { /* private window */ } };
+  const newStyle = importStyle === 'new';
+  // Several files at once (New style): the queue's chips while they're read, then one summary.
+  const [queue, setQueue] = useState(null);
+  const [batchSummary, setBatchSummary] = useState(null);
   // A locked PDF's password popup (D325): { batchId, fileName, anchorRef }; and what its unlock read back.
   const [unlocking, setUnlocking] = useState(null);
-  // Find the card's question (D325): { batchId, account, holder }; and statements whose guess was turned down.
+  // Find the card's question (D325): { batchId, account, holder, card }; and statements whose guess was
+  // turned down, by id, with where their review opens ('create': straight on the new-card form, D498).
   const [confirming, setConfirming] = useState(null);
-  const [declined, setDeclined] = useState(() => new Set());
+  const [declined, setDeclined] = useState(() => new Map());
   const unlocked = useRef(null);
   const readingNow = useRef(reading);
   useEffect(() => { readingNow.current = reading; });
@@ -516,6 +530,7 @@ export function Imports({ accounts, people, categories, onChange }) {
    * whether to use Claude instead; it never switches on its own.
    */
   async function upload() {
+    if (newStyle) return uploadNew();
     const file = fileRef.current?.files?.[0];
     if (!file) {
       setError('Choose a statement file first');
@@ -580,6 +595,102 @@ export function Imports({ accounts, people, categories, onChange }) {
     }
   }
 
+
+  /**
+   * The New style's upload (Nov 25): every dropped file, one after another. Each plays its six
+   * boxes on the sheet with what the read really found; one file then lands on its card's month
+   * and opens its review, the way a statement read from its card does. Several files don't open
+   * a dialog each: their chips tick in a queue and one summary says what needs the owner.
+   */
+  async function uploadNew() {
+    const files = [...(fileRef.current?.files ?? [])];
+    if (files.length === 0) {
+      setError('Choose a statement file first');
+      return;
+    }
+    fileRef.current.value = '';
+    setFileName(null);
+    setError(null);
+    letGo();
+    setBatchSummary(null);
+    const many = files.length > 1;
+    setQueue(many ? files.map((f) => ({ name: f.name, status: 'waiting' })) : null);
+    setUploading('local');
+    const results = [];
+    try {
+      for (const [i, file] of files.entries()) {
+        if (many) setQueue((q) => q.map((x, j) => (j === i ? { ...x, status: 'reading' } : x)));
+        const result = await readOne(file, many);
+        results.push(result);
+        if (many) setQueue((q) => q.map((x, j) => (j === i ? { ...x, status: result.status === 'needs' ? 'needs' : 'done' } : x)));
+      }
+    } finally {
+      setUploading(null);
+      setParsingId(null);
+    }
+    if (many) {
+      setReading(null);
+      await load();
+      invalidate('statement-gaps');
+      onChange();
+      setBatchSummary(results);
+    }
+  }
+
+  /** One file of uploadNew(): what happened, for the summary. */
+  async function readOne(file, many) {
+    // In a batch (`many`) a stop doesn't wait for its fix: the summary at the end asks.
+    const base = { id: nextReadId(), source: 'drop', fileName: file.name, fileType: /\.csv$/i.test(file.name) ? 'CSV' : 'PDF', size: file.size, uploaded: false, many };
+    if (many) setUnlocking(null);
+    setReading(base);
+    let batch = null;
+    try {
+      batch = await api.imports.upload(file, 'local');
+      const up = { ...base, batchId: batch.id, fileType: batch.file_type, uploaded: true };
+      setReading(up);
+      setParsingId(batch.id);
+      const result = await api.imports.parse(batch.id);
+      setParsingId(null);
+      if (result.report) setReports((r) => ({ ...r, [batch.id]: result.report }));
+      if (result.opened_with_saved_password) notify(`${file.name} · with a remembered password`, { name: 'statement.unlocked' });
+      const facts = result.facts ?? { rows: result.rows_parsed ?? 0 };
+      // In a batch the card's question isn't asked on the way: its box stays amber and the summary asks.
+      await playOut({ ...up, facts, report: result.report, ...(many ? { answered: true } : {}) });
+      invalidate('imports');
+      notify(file.name, { name: 'statement.read' });
+      const card = facts.card ? [facts.card.name ?? facts.card.issuer, facts.card.mask && `···${facts.card.mask}`].filter(Boolean).join(' ') : null;
+      if (!many) {
+        setReading(null);
+        setRevealId(batch.id);
+        await land(batch.id, { fromRail: true });
+      }
+      return { name: file.name, batchId: batch.id, status: 'done', note: [`${facts.rows ?? 0} rows`, card].filter(Boolean).join(' · ') };
+    } catch (err) {
+      setParsingId(null);
+      const existing = err.status === 409 ? err.body?.existing_batch : null;
+      if (existing) {
+        await playOut({ ...base, error: { message: err.message, stage: 'upload', existing } });
+        notify(`${file.name} · showing that one`, { name: 'statement.on_file' });
+        if (!many) {
+          setReading(null);
+          await land(existing.id, { found: true });
+        }
+        return { name: file.name, batchId: existing.id, status: 'on_file', note: 'Already on file' };
+      }
+      await load();
+      const stopped = batch ? { ...base, batchId: batch.id, fileType: batch.file_type, uploaded: true } : base;
+      const error = { message: err.message, stage: err.body?.stage ?? (batch ? 'read' : 'upload') };
+      notify(/password/i.test(err.message) ? `${file.name} · enter it under the boxes` : `${file.name}: ${friendlyStop(err.message)}`, {
+        name: /password/i.test(err.message) ? 'error.locked' : 'error.read',
+      });
+      // One file waits under its boxes for the fix (the password, Read with Claude); in a batch
+      // the boxes show where it stopped, then the next file goes on.
+      if (many) await playOut({ ...stopped, error });
+      else setReading({ ...stopped, error });
+      return { name: file.name, batchId: batch?.id ?? null, status: 'needs', note: friendlyStop(err.message) };
+    }
+  }
+
   /**
    * The popup's Unlock (D325): 'wrong' keeps it open for another try; 'ok' when the
    * password opened the file, even if the read then stops further on (the boxes say where).
@@ -637,8 +748,8 @@ export function Imports({ accounts, people, categories, onChange }) {
     const batch = batches.find((b) => b.id === batchId);
     // From the offer under the drop zone the boxes carry on there; from a card, in the card.
     const start = reading?.batchId === batchId && reading.source === 'drop'
-      ? { ...reading, id: nextReadId(), error: null }
-      : { id: nextReadId(), source: 'card', batchId, fileName: batch?.original_filename, fileType: 'PDF', uploaded: true };
+      ? { ...reading, id: nextReadId(), error: null, claude: true }
+      : { id: nextReadId(), source: 'card', batchId, fileName: batch?.original_filename, fileType: 'PDF', uploaded: true, claude: true };
     setReading(start);
     try {
       const result = await api.imports.parse(batchId, undefined, 'api');
@@ -651,9 +762,9 @@ export function Imports({ accounts, people, categories, onChange }) {
       await land(batchId, { fromRail: start.source === 'drop' });
     } catch (err) {
       setReading(start.source === 'drop' ? { ...start, error: { message: err.message, stage: err.body?.stage ?? 'read' } } : null);
-      if (start.source !== 'drop') setError(err.message);
+      if (start.source !== 'drop') setError(newStyle ? friendlyStop(err.message) : err.message);
       await load();
-      notify(err.message, { name: 'error.claude' });
+      notify(newStyle ? friendlyStop(err.message) : err.message, { name: 'error.claude' });
     } finally {
       setParsingId(null);
     }
@@ -830,9 +941,12 @@ export function Imports({ accounts, people, categories, onChange }) {
   const openRailUnlock = () => setUnlocking({ batchId: reading.batchId, fileName: reading.fileName, anchorRef: railStop });
   const railFix = (() => {
     if (!reading?.error || reading.error.existing) return null;
-    const { stage, message } = reading.error;
-    // The upload itself was refused (too big, not a PDF): nothing on file to try again.
-    if (!reading.batchId) return <FailedStrip compact message={message} />;
+    const { stage } = reading.error;
+    const message = newStyle && !/password/i.test(reading.error.message) ? friendlyStop(reading.error.message) : reading.error.message;
+    // The upload itself was refused (too big, not a PDF): nothing on file to try again. And in a
+    // batch the boxes only say where it stopped: the queue goes on, and its summary asks the fix
+    // (a password popup opening by itself there hung from the next file's box, Nov 25).
+    if (!reading.batchId || reading.many) return <FailedStrip compact message={message} />;
     const stopped = batches.find((b) => b.id === reading.batchId);
     const method = stopped?.parse_method ?? 'local';
     const busy = parsingId !== null;
@@ -840,7 +954,7 @@ export function Imports({ accounts, people, categories, onChange }) {
     if (stage === 'open' && /password/i.test(message)) {
       return <LockedRow wrong={/didn.t open/i.test(message)} onOpen={openRailUnlock} />;
     }
-    const free = reading.fileType === 'PDF' && method === 'local';
+    const free = reading.fileType === 'PDF' && method === 'local' && !reading.claude;
     // A bank the free reader doesn't know: the offer itself is the ask, so no second confirm.
     if (stage === 'find' && free) {
       return <ClaudeOffer compact offer={{ fileName: reading.fileName }} busy={busy} onAccept={() => readWithClaude(reading.batchId)} onDismiss={() => setReading(null)} />;
@@ -851,12 +965,13 @@ export function Imports({ accounts, people, categories, onChange }) {
   // A guessed card's question, hung from its Find the card box (D325). Only for a suggestion the
   // app can name; a card it can't match (none, or two sharing the last 4) is picked on the statement.
   const guessed = reading?.facts?.card_known === 'suggested' ? accounts.find((a) => a.id === reading.facts.account_id) : null;
-  const askCard = guessed ? () => setConfirming({ batchId: reading.batchId, account: guessed, holder: reading.facts.card?.holder ?? null }) : undefined;
+  const askCard = guessed ? () => setConfirming({ batchId: reading.batchId, account: guessed, holder: reading.facts.card?.holder ?? null, card: reading.facts.card ?? null }) : undefined;
   const answered = (batchId, patch) => setReading((r) => (r && r.batchId === batchId ? { ...r, answered: true, ...patch(r) } : r));
 
   const readingAccount = reading?.facts?.account_id != null ? accounts.find((a) => a.id === reading.facts.account_id) : null;
+  const RailView = newStyle ? SheetRail : ReadingStages;
   const rail = reading && (
-    <ReadingStages
+    <RailView
       key={reading.id}
       reading={reading}
       label={reading.facts?.card && reading.facts.period?.end
@@ -874,12 +989,13 @@ export function Imports({ accounts, people, categories, onChange }) {
         const fill = Math.max(l.fill, landingFill(done));
         return fill === l.fill ? l : { ...l, fill };
       })}
-      onStopClick={reading.error && /password/i.test(reading.error.message) && reading.error.stage === 'open' ? openRailUnlock : undefined}
+      onStopClick={reading.error && !reading.many && /password/i.test(reading.error.message) && reading.error.stage === 'open' ? openRailUnlock : undefined}
     />
   );
 
   const renderCard = (batch, { onCloseModal, onFocusRow, onReadProgress, pageBeside, aside, onAccountConfirmed: confirmed, onFinished, printed, onFocusFigure, litFigure } = {}) => (
     <BatchCard
+      friendly={newStyle}
       aside={aside}
       printed={printed}
       onFocusFigure={onFocusFigure}
@@ -899,7 +1015,7 @@ export function Imports({ accounts, people, categories, onChange }) {
       rail={reading?.source === 'card' && reading.batchId === batch.id && !onCloseModal ? rail : null}
       glow={foundId === batch.id && !onCloseModal}
       onUnlock={(anchorRef) => setUnlocking({ batchId: batch.id, fileName: batch.original_filename, anchorRef })}
-      pickOther={declined.has(batch.id)}
+      pickOther={declined.get(batch.id) ?? false}
       onCloseModal={onCloseModal}
       parsingId={parsingId}
       onParse={(password) => parse(batch.id, batch.file_type, batch.parse_method, password)}
@@ -920,13 +1036,22 @@ export function Imports({ accounts, people, categories, onChange }) {
 
   return (
     <section className="apple-pane mb-12">
-      <header className="mb-6">
-        <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="📥" tint="bg-vivid-amber/20">Statements</PageTitle>
-        <p className="mt-1 text-sm text-muted">Drop a statement to read it free, then pick a card to see its months.</p>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="📥" tint="bg-vivid-amber/20">Import</PageTitle>
+          <p className="mt-1 text-sm text-muted">Drop a statement to read it free, then pick a card to see its months</p>
+        </div>
+        {/* Old or New, side by side until the owner picks (Nov 25). Not while a file is being read. */}
+        <div title={uploading ? 'Finish this read first' : 'How a statement is read on screen'} className={uploading ? 'pointer-events-none opacity-50' : ''}>
+          <Segmented size="sm" value={importStyle} onChange={setImportStyle}
+            options={[{ value: 'old', label: 'Old style' }, { value: 'new', label: 'New style' }]} />
+        </div>
       </header>
 
       <div className="mb-6">
+        {newStyle && <Queue queue={queue} still={still} />}
         <DropZone
+          multiple={newStyle}
           fileRef={fileRef}
           fileName={fileName}
           onFileChosen={setFileName}
@@ -934,6 +1059,14 @@ export function Imports({ accounts, people, categories, onChange }) {
           uploading={uploading !== null}
           rail={reading?.source === 'drop' ? rail : null}
         />
+        {newStyle && batchSummary && !uploading && (
+          <BatchSummary rows={batchSummary} batches={batches} still={still}
+            onReview={(id) => { setRevealId(null); setModalBatchId(id); }}
+            onUnlock={(b, el) => setUnlocking({ batchId: b.id, fileName: b.original_filename, anchorRef: { current: el } })}
+            onClaude={(b) => askClaude(b.id, b.original_filename)}
+            onShow={(id) => land(id, { found: true })}
+            onDismiss={() => { setBatchSummary(null); setQueue(null); }} />
+        )}
       </div>
       {error && <ErrorBanner message={error} onDismiss={() => { setError(null); list.reload(); }} />}
 
@@ -1055,28 +1188,34 @@ export function Imports({ accounts, people, categories, onChange }) {
         </div>
       )}
 
+      {/* The popups go back into their box when they close (AnchoredPopover's exit). */}
+      <AnimatePresence>
       {confirming && (
         <ConfirmCardPopover
           key={confirming.batchId}
           anchorRef={railStop}
           account={confirming.account}
+          accounts={accounts}
           holder={confirming.holder}
-          onYes={async () => {
+          card={confirming.card}
+          // The guessed card, or another picked in the popup (D498). A different bank or kind of
+          // account comes back as a mismatch to confirm, as the statement's own picker does.
+          onAttach={async (account, force) => {
             try {
-              await api.imports.confirmAccount(confirming.batchId, { account_id: confirming.account.id });
+              await api.imports.confirmAccount(confirming.batchId, { account_id: account.id, ...(force && { force: true }) });
               return 'ok';
             } catch (err) {
-              return err.message;
+              return err.field === 'account_mismatch' ? { mismatch: err.message } : err.message;
             }
           }}
           // Attached: the box ticks and the boxes play on, then the statement lands on its card's month.
-          onDone={async () => {
-            const { batchId: id, account } = confirming;
+          onDone={async (account) => {
+            const id = confirming.batchId;
             setConfirming(null);
             notify(`On ${account.name}`, { name: 'statement.account' });
             // Find the card ticks, and the boxes hold on it while the deck shows the card (D325).
             const findAt = 2;
-            answered(id, (r) => ({ holdAt: findAt, facts: { ...r.facts, card_known: 'confirmed' } }));
+            answered(id, (r) => ({ holdAt: findAt, facts: { ...r.facts, account_id: account.id, card_known: 'confirmed' } }));
             const period = readingNow.current?.facts?.period;
             const span = period && { period_start: period.start, period_end: period.end };
             await wait(PACE.tick + PACE.link);
@@ -1091,8 +1230,8 @@ export function Imports({ accounts, people, categories, onChange }) {
             // Then on to Read rows.
             setReading((r) => (r && r.batchId === id ? { ...r, holdAt: null } : r));
           }}
-          // Not this card: the boxes play on, and the statement then asks which account it is.
-          onNo={() => { const id = confirming.batchId; setConfirming(null); setDeclined((d) => new Set(d).add(id)); answered(id, () => ({})); }}
+          // A card the app doesn't have yet: the boxes play on, and the statement opens on its new-card form (D498).
+          onNewCard={() => { const id = confirming.batchId; setConfirming(null); setDeclined((d) => new Map(d).set(id, 'create')); answered(id, () => ({})); }}
           // Later: the boxes play on and the statement keeps its question.
           onClose={() => { const id = confirming.batchId; setConfirming(null); answered(id, () => ({})); }}
         />
@@ -1108,6 +1247,7 @@ export function Imports({ accounts, people, categories, onChange }) {
           onClose={() => setUnlocking(null)}
         />
       )}
+      </AnimatePresence>
 
       {/* The statement's review fades in once its month has landed, rather than popping (D325). */}
       <AnimatePresence>

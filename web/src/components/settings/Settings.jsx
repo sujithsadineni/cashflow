@@ -572,6 +572,22 @@ export function Settings({ accounts, people, categories, onChange }) {
   const { design } = useDesign();
   const glass = design === 'glass';
   const vivid = design === 'vivid';
+  // The open pane, the same in every design but three that Glass draws its own way (D430: this was
+  // two copies of the same eleven lines, which had to be kept in step by hand).
+  const PANES = {
+    accounts: () => <Accounts accounts={accounts} people={people} onChange={onChange} />,
+    loans: () => <LoansPane accounts={accounts} onChange={onChange} />,
+    people: () => <PeoplePane people={people} accounts={accounts} onChange={onChange} />,
+    categories: () => <Categories categories={categories} onChange={onChange} />,
+    icons: () => <MerchantsPane />,
+    overview: () => (glass ? <GlassOverviewCards /> : <OverviewCardsToggle />),
+    design: () => (glass ? <GlassDesignPicker /> : <DesignPicker />),
+    animation: () => <AnimationPane />,
+    toasts: () => <ToastsPane />,
+    privacy: () => (glass ? <GlassPrivacy /> : <PrivacyToggle />),
+    backups: () => <Backups />,
+  };
+  const pane = PANES[tab]?.() ?? null;
 
   if (glass) {
     // People's pane line is the household itself, as Glass People had it (D243).
@@ -580,17 +596,7 @@ export function Settings({ accounts, people, categories, onChange }) {
       : undefined;
     return (
       <GlassSettings tabs={TABS} tab={tab} setTab={setTab} description={description}>
-        {tab === 'accounts' && <Accounts accounts={accounts} people={people} onChange={onChange} />}
-        {tab === 'loans' && <LoansPane accounts={accounts} onChange={onChange} />}
-        {tab === 'people' && <PeoplePane people={people} accounts={accounts} onChange={onChange} />}
-        {tab === 'categories' && <Categories categories={categories} onChange={onChange} />}
-        {tab === 'icons' && <MerchantsPane />}
-        {tab === 'overview' && <GlassOverviewCards />}
-        {tab === 'design' && <GlassDesignPicker />}
-        {tab === 'animation' && <AnimationPane />}
-        {tab === 'toasts' && <ToastsPane />}
-        {tab === 'privacy' && <GlassPrivacy />}
-        {tab === 'backups' && <Backups />}
+        {pane}
       </GlassSettings>
     );
   }
@@ -601,7 +607,7 @@ export function Settings({ accounts, people, categories, onChange }) {
     <div style={vivid ? { '--split-top': '7rem' } : undefined}>
       <header className="mb-6">
         <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="⚙️" tint="bg-rule/60">Settings</PageTitle>
-        <p className="mt-1 text-sm text-muted">Accounts, people, categories, and merchant icons.</p>
+        <p className="mt-1 text-sm text-muted">Accounts, people, categories and how the app looks</p>
       </header>
 
       {vivid ? (
@@ -621,17 +627,7 @@ export function Settings({ accounts, people, categories, onChange }) {
         </div>
       )}
 
-      {tab === 'accounts' && <Accounts accounts={accounts} people={people} onChange={onChange} />}
-      {tab === 'loans' && <LoansPane accounts={accounts} onChange={onChange} />}
-      {tab === 'people' && <PeoplePane people={people} accounts={accounts} onChange={onChange} />}
-      {tab === 'categories' && <Categories categories={categories} onChange={onChange} />}
-      {tab === 'icons' && <MerchantsPane />}
-      {tab === 'overview' && <OverviewCardsToggle />}
-      {tab === 'design' && <DesignPicker />}
-      {tab === 'animation' && <AnimationPane />}
-      {tab === 'toasts' && <ToastsPane />}
-      {tab === 'privacy' && <PrivacyToggle />}
-      {tab === 'backups' && <Backups />}
+      {pane}
     </div>
   );
 }

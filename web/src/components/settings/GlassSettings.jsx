@@ -3,6 +3,7 @@ import { PaneActionSlot } from './pane-action';
 import { motion, useReducedMotion } from 'motion/react';
 import { Tile, GlassToolbar } from './glass-ui';
 import { SETTINGS_GROUPS } from '../../lib/app/settings-groups';
+import { DARK, SYSTEM } from '../../lib/app/apple-colors';
 
 /**
  * Glass Settings (D244, D245): an Apple Settings window's toolbar.
@@ -33,17 +34,17 @@ const ICONS = {
 
 /** Apple's system colours, one per pane, light and dark alike (tiles carry white glyphs). */
 const PANES = {
-  accounts: { color: '#007AFF', description: 'Every card and bank account the household uses, and whose it is.' },
-  loans: { color: '#FF9500', description: 'Balances you owe and when they need to be gone.' },
-  people: { color: '#34C759', description: 'Who shares this ledger.' },
-  categories: { color: '#AF52DE', description: 'The buckets spending is sorted into, and their icons.' },
-  icons: { color: '#FF2D55', description: 'What the app has learned about each merchant, and its picture.' },
-  overview: { color: '#5856D6', description: 'Which cards and sections show on the Overview page.' },
-  design: { color: '#30B0C7', description: 'How the app looks on this browser.' },
-  animation: { color: '#FF9F0A', description: 'How a statement plays as it is read into its rows.' },
-  toasts: { color: '#FF3B30', description: 'Every notification the app shows, and the name it shows with.' },
-  privacy: { color: '#8E8E93', description: 'Hide real names and amounts for a screenshot.' },
-  backups: { color: '#A2845E', description: 'Daily copies of the database and statements, and how to restore one.' },
+  accounts: { color: SYSTEM.blue, description: 'Every card and bank account the household uses, and whose it is.' },
+  loans: { color: SYSTEM.orange, description: 'Balances you owe and when they need to be gone.' },
+  people: { color: SYSTEM.green, description: 'Who shares this ledger.' },
+  categories: { color: SYSTEM.purple, description: 'The buckets spending is sorted into, and their icons.' },
+  icons: { color: SYSTEM.pink, description: 'What the app has learned about each merchant, and its picture.' },
+  overview: { color: SYSTEM.indigo, description: 'Which cards and sections show on the Overview page.' },
+  design: { color: SYSTEM.teal, description: 'How the app looks on this browser.' },
+  animation: { color: DARK.orange, description: 'How a statement plays as it is read into its rows.' },
+  toasts: { color: SYSTEM.red, description: 'Every notification the app shows, and the name it shows with.' },
+  privacy: { color: SYSTEM.gray, description: 'Hide real names and amounts for a screenshot.' },
+  backups: { color: SYSTEM.brown, description: 'Daily copies of the database and statements, and how to restore one.' },
 };
 
 const GROUPS = SETTINGS_GROUPS;

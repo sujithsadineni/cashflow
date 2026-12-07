@@ -32,7 +32,8 @@ import { MONTHS, signed } from '../../../lib/overview/explorer';
 
 const sum = (items) => items.reduce((a, i) => a + i.amount_cents, 0);
 // Money out is red where it's spending (fees); a card about moving money (Investment, To India) keeps it ink.
-const toneOf = (c, outTone = 'spend') => (c < 0 ? (outTone === 'ink' ? 'text-ink' : 'text-spend') : 'text-earn');
+// Nothing moved is no colour (D493): $0.00 in pine read as money in.
+const toneOf = (c, outTone = 'spend') => (c === 0 ? 'text-muted' : c < 0 ? (outTone === 'ink' ? 'text-ink' : 'text-spend') : 'text-earn');
 const fillOf = (c, outTone = 'spend') => (c < 0 ? (outTone === 'ink' ? 'bg-ink/60' : 'bg-spend') : 'bg-earn');
 
 /** Every year on file. A phone has no room beside the title for four tabs, so it gets a menu. */
@@ -192,8 +193,10 @@ export function CardThumb({ card, small = false }) {
  *   kindAmount   (kind, rows) => cents for a kind tile, over their sum (Zelle's between-you)
  *   facet        the second row of tiles, over the accounts (D288: Zelle's people):
  *                { label, hint, field (the row's key for it), limit, tiles: [{ key, name, thumb, amount?(rows) }] }
+ *   byAmount     the kind and account tiles from the year's largest to its smallest, not in display
+ *                order, and each kind with its merchant's logo (To India's services, Nov 16)
  */
-export function Explorer({ data, kinds, filter, toggle, clear, onClose, noun, accountExtra, grouped = {}, describe, outTone = 'spend', kindAmount, facet: given }) {
+export function Explorer({ data, kinds, filter, toggle, clear, onClose, noun, accountExtra, grouped = {}, describe, outTone = 'spend', kindAmount, facet: given, byAmount = false }) {
   const [allTiles, setAllTiles] = useState(false);
   const facet = given ?? {
     label: 'Account',
@@ -207,11 +210,23 @@ export function Explorer({ data, kinds, filter, toggle, clear, onClose, noun, ac
     (except === 'kind' || !filter.kind || i.kind === filter.kind)
     && (except === 'account' || !filter.account || i[facet.field] === filter.account)
     && (except === 'month' || !filter.month || i.posted_date.startsWith(filter.month));
-  const shownKinds = kinds.filter((k) => data.items.some((i) => i.kind === k.key));
+  // The year's size of a kind or tile: sorting by it keeps the order still while filters change.
+  const yearOf = (pick) => Math.abs(sum(data.items.filter(pick)));
+  const largestFirst = (list, pick) => (byAmount ? [...list].sort((a, b) => yearOf(pick(b)) - yearOf(pick(a))) : list);
+  const shownKinds = largestFirst(kinds.filter((k) => data.items.some((i) => i.kind === k.key)), (k) => (i) => i.kind === k.key);
+  const ordered = largestFirst(facet.tiles, (t) => (i) => i[facet.field] === t.key);
   // Past `limit`, the rest wait behind "Show all"; a chosen tile always shows.
-  const tiles = !facet.limit || allTiles || facet.tiles.length <= facet.limit
-    ? facet.tiles
-    : facet.tiles.filter((t, i) => i < facet.limit || t.key === filter.account);
+  const tiles = !facet.limit || allTiles || ordered.length <= facet.limit
+    ? ordered
+    : ordered.filter((t, i) => i < facet.limit || t.key === filter.account);
+  // A kind's logo: its merchant's, when every row of it has the one merchant (Remitly; Other's ICICI Bank).
+  const logoOf = (key) => {
+    const mine = data.items.filter((i) => i.kind === key);
+    const one = mine[0];
+    return one?.merchant && mine.every((i) => i.merchant === one.merchant)
+      ? <MerchantAvatar merchant={one.merchant} description={one.description} txnType={one.txn_type} amountCents={one.amount_cents} categoryName={one.category_name} clickable={false} size={20} />
+      : null;
+  };
   const forKinds = data.items.filter((i) => matches(i, 'kind'));
   const forAccounts = data.items.filter((i) => matches(i, 'account'));
   const results = data.items.filter((i) => matches(i));
@@ -230,7 +245,10 @@ export function Explorer({ data, kinds, filter, toggle, clear, onClose, noun, ac
           const cents = kindAmount ? kindAmount(k.key, mine) : sum(mine);
           return (
             <Tile key={k.key} selected={filter.kind === k.key} empty={mine.length === 0} onClick={() => toggle('kind', k.key)} className="min-w-[8.5rem] sm:min-w-0">
-              <div className="truncate text-xs text-muted" title={k.label}>{k.label}</div>
+              <div className="flex items-center gap-1.5">
+                {byAmount && logoOf(k.key)}
+                <div className="truncate text-xs text-muted" title={k.label}>{k.label}</div>
+              </div>
               <div className={`mt-1 font-mono text-base font-semibold tnum ${k.ink ? 'text-ink' : toneOf(cents, outTone)}`}>{mine.length ? signed(cents) : '—'}</div>
               <div className="mt-1.5 flex items-center gap-2">
                 <span className="text-[11px] text-faint">{count(mine.length)}</span>
@@ -254,7 +272,7 @@ export function Explorer({ data, kinds, filter, toggle, clear, onClose, noun, ac
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 {t.thumb}
                 <div className="min-w-0 text-right leading-tight">
-                  {t.amount ? t.amount(mine) : <div className={`font-mono text-xs tnum ${toneOf(cents, outTone)}`}>{mine.length ? signed(cents) : '—'}</div>}
+                  {t.amount ? t.amount(mine) : <div className={`whitespace-nowrap font-mono text-xs tnum ${toneOf(cents, outTone)}`}>{mine.length ? signed(cents) : '—'}</div>}
                   {t.extra}
                 </div>
               </div>

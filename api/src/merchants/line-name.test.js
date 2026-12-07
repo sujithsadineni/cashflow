@@ -56,6 +56,7 @@ test('wallets, processor codes, company suffixes and cut-short words come off; a
     ['SQ *SPICY GRILL FFRiverton TX', 'Spicy Grill Ff'],
     ['FIV*TEA HOUSE - MAIN4400 MAIN ST RIVERTON TX', 'Tea House'],
     ['LOTUS HALAL MEAT LLC 0000 RIVERTON TX', 'Lotus Halal Meat'],
+    ['LOTUS THAI LLC NORTH RIVERTON TX', 'Lotus Thai'],
     ['SAMPLE STATE UNIVERS 084870017625 800-555-0100 AR', 'Sample State University'],
     ['AUTO HAUS IMPORTS RIVERTONTXUSA', 'Auto Haus Imports'],
     ['CHECKCARD 0822 TEA HOUSE RIVERTON TX', 'Tea House'],
@@ -64,4 +65,25 @@ test('wallets, processor codes, company suffixes and cut-short words come off; a
     ['Daily Cash Adjustment · Daily Cash Adjustment · LOTUS GROCERY RIVERTON TX', 'Lotus Grocery'],
   ];
   for (const [line, name] of cases) assert.equal(nameFromLine(line, more), name, line);
+});
+
+test('an Amex offer credit is never named for a shop guessed from "back" (D436)', async () => {
+  const { learnMerchants } = await import('./merchant-learning.js');
+  assert.equal(nameFromLine('K3SV:0005 20.00% back'), null, 'names no shop (D367)');
+  const learned = learnMerchants([{ id: 1, description: 'BACK MARKET INC BROOKLYN NY', merchant: 'Back Market' }, { id: 2, description: 'BACK MARKET INC', merchant: 'Back Market' }], [{ description: 'K3SV:0005 20.00% back' }]);
+  assert.equal(learned.size, 0);
+});
+
+test('a vending machine line is "<operator> Vending" (D437)', () => {
+  const cases = [
+    ['CTLP*CANTEEN VENDING 2410 YORKMONT RD CHARLOTTE 19355 NC USA', 'Canteen Vending'],
+    ['Nayax **LPN Vending Oberlin Road Raleigh 27605 NC USA', 'LPN Vending'],
+    ['CTLP*lpnvending RALEIGH NC', 'LPN Vending'],
+    ['CTLP*Pepsi Bottling Ve RALEIGH NCUSA', 'Pepsi Vending'],
+    ['AplPay WWW.IVSVEND.COM [redacted] HUNT VALLEY MD', 'IVS Vending'],
+    ['COCA COLA FOSSIL CREEK   FORT WORTH   TX', 'Coca-Cola Vending'],
+  ];
+  for (const [line, name] of cases) assert.equal(nameFromLine(line), name, line);
+  assert.notEqual(nameFromLine('PEPSI BOWL STADIUM'), 'Pepsi Vending', 'Pepsi only as a bottler or behind a reader');
+  assert.equal(nameFromLine('SPICY BITES INDIAN'), 'Spicy Bites Indian');
 });

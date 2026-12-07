@@ -1,11 +1,11 @@
 # Architecture
 
-Three processes on one machine: PostgreSQL, an Express API on :4000, and a
-Vite/React app on :5173 that proxies `/api` to the API. No login — it's a
+Three processes on one machine: PostgreSQL, an Express API on :4010, and a
+Vite/React app on :5175 that proxies `/api` to the API. No login — it's a
 single household's ledger on localhost.
 
 ```
- browser ──► web (Vite :5173) ──/api──► api (Express :4000) ──► PostgreSQL
+ browser ──► web (Vite :5175) ──/api──► api (Express :4010) ──► PostgreSQL
                                              │
                                              └─► data/statements/   (uploaded files, git-ignored)
                                              └─► Anthropic API      (optional: other banks' PDFs)

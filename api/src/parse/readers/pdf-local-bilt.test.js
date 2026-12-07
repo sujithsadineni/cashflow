@@ -121,6 +121,21 @@ test('an address wrapping onto a second physical line merges into the transactio
   assert.equal(r.rows.filter((row) => row.description.startsWith('BPS*BILT HOUSING')).length, 1);
 });
 
+test('a page ending mid-section: the footer and next page banner are not glued onto the last row (D439)', () => {
+  const split = TXN_PAGE.replace(
+    '800-2383150 38119 TN USA\n',
+    '800-2383150 38119 TN USA\n Cardless Inc. is the servicer of the Bilt Cards. Cardless is a financial technology company, not a bank. Bilt Cards are\n'
+      + 'Page 2 of 6 issued by Column N.A. Member FDIC, pursuant to license from Mastercard International Incorporated.\n'
+      + 'Sam Rivera\nBilt Blue Card\nsam.rivera@example.com\nMay 11 – Jun 11, 2026\n Date   Description   Amount\n'
+  );
+  const pages = buildPages();
+  pages[1] = { ...pages[1], text: split };
+  const r = extractBiltLocally(pages, CLASSIFICATIONS, noCleanup);
+  assert.equal(r.rows.find((row) => row.description.startsWith('USPS')).description, 'USPS CHANGE OF ADDRESS6060 E PRIMACY PKWY 800-2383150 38119 TN USA');
+  assert.equal(r.rows.find((row) => row.description.startsWith('H&M')).description, 'H&M 0123SPRINGFIELD 100 Mall Road SPRINGFIELD 30000 GA USA');
+  assert.equal(r.rows.length, extractBiltLocally(buildPages(), CLASSIFICATIONS, noCleanup).rows.length);
+});
+
 test('the empty-fees "-   $0.00" placeholder row is skipped, not parsed as a transaction', () => {
   const r = extractBiltLocally(buildPages(), CLASSIFICATIONS, noCleanup);
   assert.equal(r.rows.some((row) => row.description === '-'), false);

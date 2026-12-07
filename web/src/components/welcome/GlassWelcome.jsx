@@ -7,6 +7,7 @@ import { CategoryGlyph } from '../../lib/categories/category-icons';
 import { AppearanceToggle } from '../settings/AppearanceToggle';
 import { pickWalletCards } from '../../lib/cards/wallet-pick';
 import { accountArt, accountKind } from '../../lib/cards/account-art';
+import { DARK, SYSTEM } from '../../lib/app/apple-colors';
 
 /**
  * The Glass design's intro (D235, richer in D238): a short keynote-style
@@ -32,19 +33,19 @@ import { accountArt, accountKind } from '../../lib/cards/account-art';
  */
 
 const FEATURES = [
-  { icon: 'tray-down', color: '#FF9500', title: 'Statements', info: 'PDF or CSV, read on this computer' },
-  { icon: 'shield', color: '#34C759', title: 'Review first', info: 'Nothing saves until you approve it' },
-  { icon: 'cart', color: '#FF3B30', title: 'Spend mix', info: 'Every month, by category' },
-  { icon: 'refresh', color: '#30B0C7', title: 'Recurring', info: 'Bills found for you, flagged when late' },
-  { icon: 'bank', color: '#007AFF', title: 'Loans', info: 'How close each payoff is' },
-  { icon: 'card', color: '#AF52DE', title: 'Cards', info: 'Each card, its statements and spend' },
+  { icon: 'tray-down', color: SYSTEM.orange, title: 'Statements', info: 'PDF or CSV, read on this computer' },
+  { icon: 'shield', color: SYSTEM.green, title: 'Review first', info: 'Nothing saves until you approve it' },
+  { icon: 'cart', color: SYSTEM.red, title: 'Spend mix', info: 'Every month, by category' },
+  { icon: 'refresh', color: SYSTEM.teal, title: 'Recurring', info: 'Bills found for you, flagged when late' },
+  { icon: 'bank', color: SYSTEM.blue, title: 'Loans', info: 'How close each payoff is' },
+  { icon: 'card', color: SYSTEM.purple, title: 'Cards', info: 'Each card, its statements and spend' },
 ];
 
 const MARK = [
-  ['#34C759', -1, -1],
-  ['#FF9F0A', 1, -1],
-  ['#007AFF', -1, 1],
-  ['#FF3B30', 1, 1],
+  [SYSTEM.green, -1, -1],
+  [DARK.orange, 1, -1],
+  [SYSTEM.blue, -1, 1],
+  [SYSTEM.red, 1, 1],
 ];
 
 // The script, in seconds: one place to retime the hero.
@@ -286,7 +287,7 @@ export function GlassWelcome({ hasData, loaded, accounts = [] }) {
     <div className="relative min-h-screen overflow-x-hidden" onPointerMove={onMove}>
       {/* Light behind the glass: blooms that drift slowly and lean away from the pointer. */}
       <motion.div aria-hidden="true" className="pointer-events-none fixed inset-0" style={{ x: bloomX, y: bloomY }}>
-        {[['#34C759', '10%', '6%', 0], ['#AF52DE', '82%', '2%', 1], ['#007AFF', '50%', '62%', 2], ['#FF9F0A', '90%', '70%', 3]].map(([c, x, y, i]) => (
+        {[[SYSTEM.green, '10%', '6%', 0], [SYSTEM.purple, '82%', '2%', 1], [SYSTEM.blue, '50%', '62%', 2], [DARK.orange, '90%', '70%', 3]].map(([c, x, y, i]) => (
           <motion.div
             key={c}
             className="glass-bloom absolute size-[36rem] rounded-full"

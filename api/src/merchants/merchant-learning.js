@@ -29,6 +29,8 @@ import { nameFromLine } from './line-name.js';
 import { subBrand } from './sub-brands.js';
 import { brandAtStart, brandName } from '../../../web/src/lib/transactions/merchant-logos.js'; // one brand list for logos and names
 
+import { AMEX_OFFER } from './line-name.js';
+
 const isZelle = (s) => /zelle/i.test(s ?? '');
 
 // Payment-processor prefixes that sit in front of the real name.
@@ -116,6 +118,8 @@ export function learnMerchants(history, rows, { exactOnly = false } = {}) {
   const out = new Map();
   rows.forEach((r, i) => {
     if (isZelle(r.description)) return;
+    // An offer's credit names no shop; its code would leave one word ("back") to guess from (D436).
+    if (AMEX_OFFER.test(r.description ?? '')) return;
     const keys = descKeys(r.description);
     const self = r.id != null ? selfOf.get(r.id) : null;
     let disputed = false; // history saw this line under different names: don't guess at all

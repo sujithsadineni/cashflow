@@ -91,7 +91,7 @@ Ask the same thing. Codex reads `AGENTS.md` directly.
    createdb cashflow
    ```
 
-2. **API** (port 4000) — `npm run migrate` builds the schema from `db/`, and
+2. **API** (port 4010) — `npm run migrate` builds the schema from `db/`, and
    later applies only new migrations (the API won't start behind):
 
    ```sh
@@ -102,7 +102,7 @@ Ask the same thing. Codex reads `AGENTS.md` directly.
    npm run dev
    ```
 
-3. **Web** (port 5173), in a second terminal:
+3. **Web** (port 5175), in a second terminal:
 
    ```sh
    cd web
@@ -110,7 +110,7 @@ Ask the same thing. Codex reads `AGENTS.md` directly.
    npm run dev
    ```
 
-4. Open **http://localhost:5173**, add yourself under Settings → People, and
+4. Open **http://localhost:5175**, add yourself under Settings → People, and
    upload a statement under Import.
 
 Uploaded statements are kept in `data/statements/` at the repo root, which is

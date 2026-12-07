@@ -66,3 +66,28 @@ export function billTabs(bills, month, thisMonth) {
   for (const k of Object.keys(tabs)) tabs[k].sort(byDate);
   return tabs;
 }
+
+/**
+ * The spend that fills a day's grey to the top (D445): a typical busy day (the
+ * 90th percentile of days with spending), not the month's biggest, so one
+ * $20,000 day doesn't flatten every other day to the same faint grey.
+ */
+export function heatMax(values) {
+  const spent = values.filter((c) => c > 0).sort((a, b) => a - b);
+  return spent.length ? spent[Math.min(spent.length - 1, Math.floor(spent.length * 0.9))] : 0;
+}
+
+/**
+ * A day's rows without the ones already shown as its recurring charges (D445):
+ * a charged bill's row has its amount and the bill's name in it.
+ */
+export function otherRows(rows, marks) {
+  const left = marks.filter((m) => m.state === 'paid');
+  return rows.filter((t) => {
+    const text = `${t.merchant ?? ''} ${t.description ?? ''}`.toLowerCase();
+    const i = left.findIndex((m) => t.amount_cents < 0 && -t.amount_cents === m.cents && text.includes((m.merchant ?? m.name).toLowerCase()));
+    if (i < 0) return true;
+    left.splice(i, 1);
+    return false;
+  });
+}

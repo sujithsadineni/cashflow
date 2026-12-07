@@ -21,6 +21,9 @@ const SUB_BRANDS = [
 // statement readers can use this without importing the directory).
 const LEAD = /^((?:daily cash adjustment\s*·\s*)+|aplpay |apple pay |sampay |samsung pay |gpay |google pay |tst\*\s?|sq \*|sq\*|sp |pos |purchase )/i;
 
+/** Every product's name: "Uber Eats" is never "similar to" Uber, it's apart on purpose. */
+export const SUB_BRAND_NAMES = new Set(SUB_BRANDS.map(([, e]) => e.merchant.toLowerCase()));
+
 /** The product a line names besides its brand, as a directory entry, or null. */
 export function subBrand(description) {
   const line = (description ?? '').replace(LEAD, '').trim();

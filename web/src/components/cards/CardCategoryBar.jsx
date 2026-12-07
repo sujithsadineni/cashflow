@@ -14,8 +14,8 @@ import { chipKey, netOf, shareOf, totalLines } from '../../lib/cards/card-summar
  *     edge; the picked chip shows × to clear it
  *   - "All categories" opens every category with its amount
  *   - a compact strip of totals, each cell on one line, split by
- *     dividers: what's showing · In on a pale green cell · Out on a
- *     pale red one · Net set heavier. It follows the card, the month
+ *     dividers: what's showing · In · Out (their figures carry the
+ *     colour; the tinted cells went in D484) · Net set heavier. It follows the card, the month
  *     and the category, like the table under it
  *   - with a category picked, its share of all money in or out
  * The sums come from the API's category summary; the words from
@@ -23,8 +23,7 @@ import { chipKey, netOf, shareOf, totalLines } from '../../lib/cards/card-summar
  */
 
 const TONE = { spend: 'text-spend', earn: 'text-earn', ink: 'text-ink' };
-const TINT = { earn: 'bg-earn/5 shadow-[inset_0_2px_0_var(--color-earn)]', spend: 'bg-spend/5 shadow-[inset_0_2px_0_var(--color-spend)]' };
-const FADE = { maskImage: 'linear-gradient(to right, #000 calc(100% - 2.5rem), transparent)' };
+const FADE = { maskImage: 'linear-gradient(to right, #000 calc(100% - 4rem), transparent)' };
 
 function Badge({ name, iconKey }) {
   return (
@@ -61,7 +60,7 @@ export function CardCategoryBar({ summary, selected, onSelect, accountType, scop
   return (
     <div className="mb-4">
       <div className="flex items-center gap-2">
-        <div ref={rail} style={FADE} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 pr-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div ref={rail} style={FADE} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 pr-16 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button onClick={() => onSelect(null)} aria-pressed={selected == null} className={`${chip(selected == null)} px-3`}>
             All <span className="font-mono text-xs tnum text-faint">{summary.total.count}</span>
           </button>
@@ -117,7 +116,7 @@ export function CardCategoryBar({ summary, selected, onSelect, accountType, scop
         {lines.map((l, i) => (
           <div
             key={l.label}
-            className={`flex min-w-0 items-baseline justify-between gap-2 px-3 py-1.5 ${i > 0 ? 'border-l border-rule' : ''} md:border-l md:border-rule ${l.net ? '' : TINT[l.tone] ?? ''}`}
+            className={`flex min-w-0 items-baseline justify-between gap-2 px-3 py-1.5 ${i > 0 ? 'border-l border-rule' : ''} md:border-l md:border-rule`}
           >
             <span className="shrink-0 text-xs text-muted">{l.label}</span>
             <span className={`truncate font-mono tnum ${l.net ? 'font-medium' : ''} ${l.cents === 0 ? 'text-muted' : TONE[l.tone]}`}>

@@ -110,6 +110,16 @@ const MERCHANT_DOMAINS = {
   hm: 'hm.com',
   'tj maxx': 'tjmaxx.tjx.com',
   kohls: 'kohls.com',
+  // From the Nov 5 re-check (D436): the national brands among 206 merchants with no logo.
+  'abercrombie fitch': 'abercrombie.com',
+  'great clips': 'greatclips.com',
+  'the north face': 'thenorthface.com',
+  'meta store': 'meta.com',
+  'icici bank': 'icicibank.com',
+  'malabar gold': 'malabargoldanddiamonds.com',
+  guinness: 'guinness.com',
+  // Vending machines (D437): the operators with a brand of their own. LPN, IVS and the like are local.
+  'canteen vending': 'canteen.com',
   ross: 'rossstores.com',
   burlington: 'burlington.com',
   nike: 'nike.com',

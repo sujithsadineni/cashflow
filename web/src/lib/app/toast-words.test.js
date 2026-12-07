@@ -21,3 +21,9 @@ test('an edit in place is named by what changed, the line saying which and to wh
   assert.equal(editedToast(null, 'merchant', null).message, 'Transaction → none');
   assert.equal(t.options.action.label, 'Undo');
 });
+
+test('a balance transfer added to Loans is said first, and the toast leads there (D479)', () => {
+  const [, found] = approvalToasts({ rows_approved: 12, follow_up: { loans_added: ['Visa balance transfer'], bills_linked: ['Netflix'] } });
+  assert.equal(found.message, "Added to Loans: Visa balance transfer · Netflix charged");
+  assert.equal(found.options.action?.to, '/settings?tab=loans');
+});

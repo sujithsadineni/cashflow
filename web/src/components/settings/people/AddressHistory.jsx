@@ -59,7 +59,7 @@ export function AddressHistory({ address, still }) {
             aria-expanded={open}
             className="-ml-4 flex min-h-11 w-[calc(100%+1rem)] items-center gap-4 border-t border-rule py-2 pr-4 pl-4 text-left transition-colors duration-150 hover:bg-band active:bg-band"
           >
-            <span className="flex-1 text-[15px] text-ink">Previous Addresses</span>
+            <span className="flex-1 text-[15px] text-ink">Previous addresses</span>
             <span className="text-[15px] text-muted tnum">{previous.length}</span>
             <svg
               width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"

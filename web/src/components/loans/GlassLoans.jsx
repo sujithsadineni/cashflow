@@ -1,7 +1,8 @@
 import { motion } from 'motion/react';
 import { formatMoney } from '../../api';
-import { aprText, longDate, warningSentences } from '../../lib/loans/balance-transfer';
+import { aprText, longDate, transferInterestLine, warningSentences } from '../../lib/loans/balance-transfer';
 import { countdownDaysBetween, countdownFor, nextDeadline, projection } from '../../lib/loans/loan-countdown';
+import { DARK, SYSTEM } from '../../lib/app/apple-colors';
 
 /**
  * The Glass design's Loans (D240): the "Countdown" direction the owner
@@ -18,7 +19,7 @@ import { countdownDaysBetween, countdownFor, nextDeadline, projection } from '..
  * Everything is read off the loan (loan-countdown.js); no "percent paid".
  */
 
-const TYPE_COLOR = { balance_transfer: '#AF52DE', credit_card: '#5856D6', car: '#30B0C7', home: '#34C759', other: '#FF9500' };
+const TYPE_COLOR = { balance_transfer: SYSTEM.purple, credit_card: SYSTEM.indigo, car: SYSTEM.teal, home: SYSTEM.green, other: SYSTEM.orange };
 const colorOf = (loan) => TYPE_COLOR[loan.loan_type] ?? TYPE_COLOR.other;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const month = (iso) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -59,7 +60,7 @@ function LiveBanner({ loan, c }) {
       transition={settle}
       className="flex items-center gap-4 rounded-[28px] border border-white/10 bg-black px-5 py-4 text-white shadow-[0_10px_30px_-12px_rgb(0_0_0/0.5)]"
     >
-      <Ring size={44} stroke={5} share={c.timeShare} color="#FF9F0A" track="rgb(255 255 255 / 0.2)" />
+      <Ring size={44} stroke={5} share={c.timeShare} color={DARK.orange} track="rgb(255 255 255 / 0.2)" />
       <div className="min-w-0">
         <p className="text-xs text-white/65">Next {c.kind === 'bt' ? `${aprText(c.promoAprBps)} deadline` : 'deadline'}</p>
         <p className="truncate font-semibold">{loan.name}</p>
@@ -157,8 +158,8 @@ function PathChart({ c, color }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Balance path to zero">
         {line && <path d={`${line} L${x(path.at(-1).date)} ${H - P} L${nowX} ${H - P} Z`} fill={color} opacity="0.1" />}
         <line x1={P} y1={H - P} x2={W - P} y2={H - P} stroke="var(--color-rule)" />
-        <line x1={endX} y1={P - 8} x2={endX} y2={H - P} stroke="#FF9F0A" strokeDasharray="3 4" />
-        <text x={endX} y={P - 12} textAnchor="end" fontSize="11" fill="#FF9F0A">{c.kind === 'bt' ? `${aprText(c.promoAprBps)} ends` : c.kind === 'schedule' ? 'Last payment' : 'Due'} {month(c.end)}</text>
+        <line x1={endX} y1={P - 8} x2={endX} y2={H - P} stroke={DARK.orange} strokeDasharray="3 4" />
+        <text x={endX} y={P - 12} textAnchor="end" fontSize="11" fill={DARK.orange}>{c.kind === 'bt' ? `${aprText(c.promoAprBps)} ends` : c.kind === 'schedule' ? 'Last payment' : 'Due'} {month(c.end)}</text>
         {c.startBalanceCents != null && (
           <motion.path d={`M${x(c.start)} ${y(c.startBalanceCents)} L${nowX} ${nowY}`} stroke={color} strokeWidth="3.5" fill="none" strokeLinecap="round"
             initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.6 }} />
@@ -191,6 +192,7 @@ const Row = ({ label, children, tone }) => (
 function Facts({ loan, c }) {
   if (c?.kind === 'bt') {
     const bt = loan.bt;
+    const interest = transferInterestLine(bt); // D480
     const promo = bt.promos?.[0];
     return (
       <>
@@ -199,6 +201,7 @@ function Facts({ loan, c }) {
           {bt.transferred_cents > 0 && <Row label="Transferred">{formatMoney(bt.transferred_cents)}{bt.since ? ` · ${longDate(bt.since)}` : ''}</Row>}
           <Row label="Transfer fee">{formatMoney(bt.fees_cents)}</Row>
           <Row label="Paid on the card since" tone="text-earn">{formatMoney(bt.paid_cents)}</Row>
+          {interest && (<Row label="Interest on the transfer" tone={interest.tone === 'earn' ? 'text-earn' : 'text-spend'}>{interest.cents ? `${formatMoney(interest.cents)} · ` : ''}{interest.text}</Row>)}
           {c.afterAprBps != null && <Row label={`After ${month(c.end)}`}>{aprText(c.afterAprBps)} APR</Row>}
         </div>
         {promo?.label && <p className="mx-1 mt-2 text-xs text-muted">From the card’s statement: {promo.label}{promo.offer_id ? ` · ${promo.offer_id}` : ''}.</p>}

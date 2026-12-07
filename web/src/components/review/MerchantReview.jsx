@@ -50,7 +50,8 @@ export function MerchantReview({ onClose, onResolved, embedded = false }) {
         {items && items.length === 0 && (
           <div className="px-2 py-10 text-center">
             <p className="text-[17px] font-semibold text-ink">Every merchant is named</p>
-            <p className="mx-auto mt-1 max-w-sm text-[14px] text-muted">Lines a statement prints unclearly land here, so a name is approved once and every later import knows it.</p>
+            {/* The footnote under the box already says what lands here (D486). */}
+            <p className="mt-1 text-[13px] text-muted">Nothing waiting for a name.</p>
           </div>
         )}
 

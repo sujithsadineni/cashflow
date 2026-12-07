@@ -17,10 +17,12 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
  * add up (biggest first; under $10 marked small), and anything saved wrong.
  * `statements` rows name their account, so `accountIdByName` ties them back.
  */
-export function statementAccounts({ view, statements = [], accountIdByName = () => null }) {
+const WORST = ['waiting', 'missing', 'off', 'problem', 'small'];
+
+export function statementAccounts({ view, statements = [], waiting = [], accountIdByName = () => null }) {
   const rows = new Map();
   const row = (key, init) => {
-    if (!rows.has(key)) rows.set(key, { id: key, missing: [], off: [], problems: [], ...init });
+    if (!rows.has(key)) rows.set(key, { id: key, missing: [], off: [], problems: [], waiting: [], ...init });
     return rows.get(key);
   };
   for (const c of missingStatements(view?.upload ?? [])) {
@@ -31,6 +33,8 @@ export function statementAccounts({ view, statements = [], accountIdByName = () 
     const r = row(id ? `a${id}` : `n${s.account_name}`, { account_id: id, name: s.account_name, mask: null });
     r.off.push({ ...s, small: s.hint?.kind === 'small', cents: Math.abs(s.tally?.diff_cents ?? 0) });
   }
+  // Uploaded, never approved (D426): its rows aren't saved yet.
+  for (const w of waiting) row(`a${w.account_id}`, { account_id: w.account_id, name: w.account_name, mask: w.mask }).waiting.push(w);
   for (const p of view?.problems ?? []) {
     row(`a${p.account_id}`, { account_id: p.account_id, name: p.name, mask: p.mask }).problems.push(p.problem);
   }
@@ -39,15 +43,16 @@ export function statementAccounts({ view, statements = [], accountIdByName = () 
       const off = r.off.sort((a, b) => b.cents - a.cents);
       const big = off.filter((s) => !s.small);
       const parts = [
+        r.waiting.length && plural(r.waiting.length, 'to approve', 'to approve'),
         r.missing.length && plural(r.missing.length, 'missing', 'missing'),
         big.length && `${formatMoney(big.reduce((n, s) => n + s.cents, 0))} off`,
         off.length > big.length && plural(off.length - big.length, 'small gap', 'small gaps'),
         r.problems.length && plural(r.problems.length, 'saved wrong', 'saved wrong'),
       ].filter(Boolean);
-      const worst = r.missing.length ? 'missing' : big.length ? 'off' : r.problems.length ? 'problem' : 'small';
-      return { ...r, off, worst, count: r.missing.length + big.length + r.problems.length, summary: parts.join(' · ') };
+      const worst = r.waiting.length ? 'waiting' : r.missing.length ? 'missing' : big.length ? 'off' : r.problems.length ? 'problem' : 'small';
+      return { ...r, off, worst, count: r.waiting.length + r.missing.length + big.length + r.problems.length, summary: parts.join(' · ') };
     })
-    .sort((a, b) => ['missing', 'off', 'problem', 'small'].indexOf(a.worst) - ['missing', 'off', 'problem', 'small'].indexOf(b.worst) || b.count - a.count || a.name.localeCompare(b.name));
+    .sort((a, b) => WORST.indexOf(a.worst) - WORST.indexOf(b.worst) || b.count - a.count || a.name.localeCompare(b.name));
 }
 
 /**

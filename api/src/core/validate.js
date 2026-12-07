@@ -351,6 +351,13 @@ export const personNicknameSchema = z.object({
   nickname: z.string().trim().max(40).nullable().transform((v) => (v ? v : null)),
 });
 
+/** A person's car on the Map (D446): a name they choose, one of the drawn shapes, a colour. */
+export const personCarSchema = z.object({
+  car_name: z.string().trim().max(40).nullable().transform((v) => (v ? v : null)),
+  car_shape: z.enum(['sedan', 'suv', 'hatchback', 'truck', 'van', 'ev_crossover']),
+  car_color: z.string().regex(/^#[0-9a-f]{6}$/, 'Use a colour like #3366ff').nullable(),
+});
+
 /** A person's chosen avatar (D144) — an emoji, or null to go back to initials. */
 export const personAvatarSchema = z.object({
   avatar: z.string().trim().min(1).max(16).nullable(),
@@ -364,9 +371,11 @@ export const transactionUpdateSchema = z
     txn_type: z.enum(TXN_TYPE_VALUES).optional(),
     // How it was paid, as the person says (D359); null goes back to what the statement says.
     payment_method: z.enum(PAYMENT_METHOD_KEYS).nullable().optional(),
+    // Who spent it (D448); null goes back to the card's owner.
+    spender_person_id: z.coerce.number().int().positive().nullable().optional(),
   })
   .refine(
-    (body) => body.category_id !== undefined || body.merchant !== undefined || body.txn_type !== undefined || body.payment_method !== undefined,
+    (body) => body.category_id !== undefined || body.merchant !== undefined || body.txn_type !== undefined || body.payment_method !== undefined || body.spender_person_id !== undefined,
     { message: 'Nothing to update' }
   );
 
@@ -426,6 +435,9 @@ export const transactionsQuerySchema = z.object({
   place: optionalFilter(z.string().max(1000).transform((s) => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))])),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  // Sort by a column's header (D440): a fixed list, mapped to SQL in the route, never pasted in.
+  sort: z.enum(['date', 'merchant', 'category', 'type', 'account', 'person', 'amount']).default('date'),
+  dir: z.enum(['asc', 'desc']).default('desc'),
 });
 
 /**

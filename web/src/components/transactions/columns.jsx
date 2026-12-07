@@ -3,9 +3,8 @@ import { TXN_TYPE_CHOICES, blankChoice, categoryChoices } from '../../lib/catego
 import { Dropdown } from '../ui/Dropdown';
 import { txnName } from '../../lib/transactions/txn-name';
 import { EditableText } from '../ui/Form';
-import { MerchantAvatar } from '../ui/MerchantAvatar';
-import { linkedDisplay, rowMark } from '../../lib/transactions/payment-source';
-import { MarkedAvatar } from '../ui/PaymentMark';
+import { linkedDisplay } from '../../lib/transactions/payment-source';
+import { RowAvatar } from './RowAvatar';
 import { transferName } from '../../lib/transactions/transfer-link';
 import { accountShort } from '../../lib/transactions/txn-name';
 import { paidChoices, paidValue } from '../../lib/transactions/payment-methods';
@@ -52,24 +51,7 @@ export function transactionColumns({
       className: 'text-ink',
       render: (t) => (
         <div className="flex items-center gap-2">
-          <MarkedAvatar mark={rowMark(t)}>
-            {linkedDisplay(t) ? (
-              // A matched payment shows the other side's logo: the bank that
-              // paid it on the card, the card it paid on the bank (D199); the
-              // Zelle mark when a person paid it, the card-payment glyph for cash (D200).
-              <MerchantAvatar merchant={linkedDisplay(t).logo} description={linkedDisplay(t).zelle ? 'Zelle' : t.description} txnType="payment" amountCents={t.amount_cents} clickable={false} />
-            ) : (
-            <MerchantAvatar
-              merchant={t.merchant}
-              description={t.description}
-              txnType={t.txn_type}
-              amountCents={t.amount_cents}
-              categoryName={t.category_name}
-              categoryIconKey={t.category_icon_key}
-              onClick={() => t.merchant && onOpenMerchant?.(t.merchant)}
-            />
-            )}
-          </MarkedAvatar>
+          <RowAvatar t={t} onOpenMerchant={onOpenMerchant} />
           <div className="min-w-0 flex-1">
             {/* The payment's ✓ or ! is a badge on the logo (D391), not after the name. */}
             {linkedDisplay(t) ? (
@@ -81,8 +63,9 @@ export function transactionColumns({
             ) : t.place ? (
               // Where it happened, after the name in the same type (D225): "Costco - Mapleton, GA" / "Costco - Online".
               <span className="flex min-w-0 items-baseline" title={t.place.title}>
-                <EditableText value={txnName(t)} display={<TxnName t={t} />} placeholder={t.description} onSave={(name) => onRename(t, name)} className="block min-w-0 shrink truncate" />
-                <span className="shrink-0 whitespace-pre"> - {t.place.label}</span>
+                <EditableText value={txnName(t)} display={<TxnName t={t} />} placeholder={t.description} onSave={(name) => onRename(t, name)} className="block max-w-full shrink-0 truncate" />
+                {/* The name keeps its width; the town is what gets cut (D485). */}
+                <span className="min-w-0 overflow-hidden text-ellipsis whitespace-pre"> - {t.place.label}</span>
               </span>
             ) : (
             <EditableText value={txnName(t)} display={<TxnName t={t} />} placeholder={t.description} onSave={(name) => onRename(t, name)} className="block w-full truncate" />
@@ -113,7 +96,7 @@ export function transactionColumns({
       key: 'paid',
       header: 'Paid',
       phone: false,
-      headerClassName: 'w-28',
+      headerClassName: 'w-36',
       render: (t) => (
         <Dropdown quiet value={paidValue(t.paid_with)} onChange={(v) => onRepay(t, v)} options={paidChoices(t.paid_with)} aria-label="Paid with"
           className={`max-w-full text-sm ${t.paid_with?.source === 'you' ? 'text-ink' : 'text-muted'}`} />
@@ -132,7 +115,7 @@ export function transactionColumns({
       key: 'category',
       header: 'Category',
       phone: false,
-      headerClassName: 'w-36 2xl:w-44',
+      headerClassName: 'w-44 2xl:w-52',
       render: (t) => (
         <Dropdown quiet value={t.category_id ?? ''} onChange={(v) => onRecategorize(t, v)} options={categoryOptions} recentKey="category" aria-label="Category" className="max-w-full text-sm text-muted" />
       ),
@@ -152,7 +135,7 @@ export function transactionColumns({
       key: 'person',
       header: 'Person',
       phone: false,
-      headerClassName: 'w-24',
+      headerClassName: 'w-28', // room for the name and its filter (D440)
       className: 'truncate text-muted',
       // Nickname, else first name (D237); the full name on hover.
       render: (t) => <span title={maskName(t.person_name)}>{shortPersonName(t.person_name, t.person_nickname)}</span>,

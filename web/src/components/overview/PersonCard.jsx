@@ -69,7 +69,7 @@ export function PersonCard({ person, accounts, onClose, onRenamed }) {
           </div>
         )}
 
-        <div className="mb-3 text-xs font-medium uppercase tracking-wide text-faint">
+        <div className="mb-3 text-xs font-medium text-faint">
           Cards & accounts
         </div>
         {myAccounts.length === 0 ? (

@@ -617,7 +617,7 @@ export function CardCarousel({ accounts, selectedId, onSelect, onChanged, facts,
               key={a.id}
               onClick={() => onSelect(a.id)}
               aria-label={`Show ${a.name}`}
-              className={`size-1.5 rounded-full transition-colors ${i === index ? 'bg-ink' : 'bg-rule-str'}`}
+              className={`hit hit-dot size-1.5 rounded-full transition-colors ${i === index ? 'bg-ink' : 'bg-rule-str'}`}
             />
           ))}
         </div>

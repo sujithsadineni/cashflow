@@ -247,7 +247,22 @@ transactionReviewRouter.get('/', async (req, res, next) => {
     // Card payments not traced to a bank, and bank card bills no card payment matched (D199).
     const { payments, card_bills } = await loadPaymentReview();
 
-    res.json({ items, statements, payments, card_bills });
+    // Uploaded statements nobody approved yet (D426): their rows aren't in the ledger until they are,
+    // and Alerts counts them, so Review lists them too.
+    const { rows: waiting } = await query(
+      `SELECT ib.id AS batch_id, ib.account_id, a.name AS account_name, a.mask,
+              to_char(ib.period_start, 'YYYY-MM-DD') AS period_start, to_char(ib.period_end, 'YYYY-MM-DD') AS period_end,
+              to_char(ib.uploaded_at, 'YYYY-MM-DD') AS uploaded_on,
+              COUNT(st.id) FILTER (WHERE st.review_status = 'PENDING')::int AS pending_count
+         FROM import_batch ib
+         JOIN account a ON a.id = ib.account_id
+         LEFT JOIN staged_transaction st ON st.import_batch_id = ib.id
+        WHERE ib.status = 'REVIEW'
+        GROUP BY ib.id, a.id
+       HAVING COUNT(st.id) FILTER (WHERE st.review_status = 'PENDING') > 0
+        ORDER BY ib.period_end DESC NULLS LAST`);
+
+    res.json({ items, statements, waiting, payments, card_bills });
   } catch (err) {
     next(err);
   }

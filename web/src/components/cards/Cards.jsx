@@ -178,7 +178,7 @@ export function Cards({ accounts, people, categories, onAccountsChanged }) {
     <div>
       <header className="mb-6">
         <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="💳" tint="bg-vivid-blue/15">Cards</PageTitle>
-        <p className="mt-1 text-sm text-muted">Pick a card to see what's been on it.</p>
+        <p className="mt-1 text-sm text-muted">Pick a card to see what's been on it</p>
       </header>
 
       {accounts.length === 0 ? (
@@ -224,10 +224,10 @@ export function Cards({ accounts, people, categories, onAccountsChanged }) {
               pills for what to act on. The cycle and earlier cards live in Settings → Accounts; the
               statement's own figures are on the back of the card. */}
           {selected && (
-            <div className="mb-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm text-muted">
+            <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted">
               <span>
                 <span className="text-ink">{selected.name}</span>
-                {selected.mask && <span className="font-mono tnum"> ··{selected.mask}</span>}
+                {selected.mask && <span className="tnum"> ··{selected.mask}</span>}
                 {' · '}
                 <span className="tnum">{total}</span> transaction{total === 1 ? '' : 's'}
               </span>

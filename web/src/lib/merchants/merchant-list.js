@@ -20,7 +20,7 @@ export function iconSource(merchant, icon) {
 
 /** The list's filters: what's left to do first. */
 export const FILTERS = [
-  { value: 'needs', label: 'Needs a Logo' },
+  { value: 'needs', label: 'Needs a logo' },
   { value: 'chosen', label: 'Custom' },
   { value: 'all', label: 'All' },
 ];

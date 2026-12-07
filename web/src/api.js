@@ -91,6 +91,7 @@ export const api = {
   people:     () => request('/people'),
   personCreate: (name) => post('/people', { name }),
   personRename: (id, name) => request(`/people/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  personCar: (id, car) => request(`/people/${id}/car`, { method: 'PATCH', body: JSON.stringify(car) }),
   personNickname: (id, nickname) => request(`/people/${id}/nickname`, { method: 'PATCH', body: JSON.stringify({ nickname }) }),
   personAvatar: (id, avatar) => request(`/people/${id}/avatar`, { method: 'PATCH', body: JSON.stringify({ avatar }) }),
   // One person as their statements describe them (D302): printed names, addresses, accounts, the year's money.
@@ -271,6 +272,20 @@ export const api = {
     dismissSuggestion: (key) => post(`/loans/suggestions/${encodeURIComponent(key)}/dismiss`),
   },
 
+  // The Map (D446): a month of purchases as days out from home, and "Where was this?" answers.
+  map: {
+    month: (month) => request(`/map/month?month=${month}`),
+    unplaced: (month) => request(`/map/unplaced?month=${month}`),
+    setPlace: (id, place) => request(`/map/places/${id}`, { method: 'PUT', body: JSON.stringify(place) }),
+    // Location (D474): back to what the statement says, and the offline search for stores and towns.
+    clearPlace: (id) => request(`/map/places/${id}`, { method: 'DELETE' }),
+    searchPlaces: (txn, q) => request(`/map/places/search?${new URLSearchParams({ txn, q })}`),
+    stores: (txn, at) => request(`/map/stores?txn=${txn}&lat_e6=${at.lat_e6}&lng_e6=${at.lng_e6}`),
+    setHomePin: (pin) => request('/map/home-pin', { method: 'PUT', body: JSON.stringify(pin) }),
+    roads: () => request('/map/roads'),
+    basemap: () => request('/map/basemap'),
+    roadLayer: (name) => request(`/map/roads/${name}`, { timeoutMs: 30_000 }),
+  },
   recurring: {
     list:        (includeEnded = false, month = null) =>
                    request(`/recurring?${new URLSearchParams({ ...(includeEnded ? { include_ended: 'true' } : {}), ...(month ? { month } : {}) })}`),

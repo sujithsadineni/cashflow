@@ -46,6 +46,8 @@ statements/
 # …except the code folder of that name (its files were force-added before; D302).
 # Real statements stay out: they're under data/ and are .pdf or .csv.
 !api/src/statements/
+# …and the Map's build scripts (D451–D470); what they build stays out, in api/data/map/.
+!api/scripts/data/
 *.pdf
 *.csv
 *.ofx

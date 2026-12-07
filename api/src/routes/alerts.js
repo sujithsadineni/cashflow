@@ -27,11 +27,11 @@ import { query } from '../core/db.js';
 import { audit } from '../core/audit.js';
 import { validate, alertSnoozeSchema } from '../core/validate.js';
 import { logger } from '../core/logger.js';
-import { step, suggestionKey } from '../money/bills.js';
+import { suggestionKey } from '../money/bills.js';
 import { getBills, getSuggestions } from './recurring.js';
 import { loadStatementGaps } from '../statements/statement-gaps-run.js';
 import { loadCardDates } from '../statements/card-dates-run.js';
-import { nextClose } from '../statements/card-dates.js';
+import { uploadDue } from '../statements/upload-due.js';
 import { termsChanges } from '../statements/terms-change.js';
 import { highUse, spendJumps, USUAL_OF } from '../statements/card-alerts.js';
 
@@ -43,28 +43,19 @@ export const alertsRouter = Router();
 // today" bill would falsely read as overdue the moment the clock
 // crossed into UTC tomorrow while it was still today here.
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const daysBetween = (a, b) => Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86_400_000);
 const currentMonth = () => isoDate(new Date()).slice(0, 7);
 
-// How many days past the expected next statement date before it's
-// worth a nag rather than just "not due yet" — statements don't all
-// close and land on exactly the same day of the month, and this
-// household's own upload habit isn't same-day either.
-const STATEMENT_GRACE_DAYS = 10;
-
 /**
- * Every active account's most recent statement, assuming a monthly
- * cadence — true of every account type this household actually has
- * (checking, savings, and every card), and simpler than inferring a
- * per-account interval from history for a household this size. An
- * account with no statement history at all is skipped: there's no
- * cadence to judge "overdue" against yet, and a brand-new account
- * nagging on day one would be a false alarm, not a real one.
+ * Every active account's next statement (D442), from its closing day
+ * (uploadDue): "ready" two days after it closes, "late" ten days after,
+ * and the ones closing in the next two weeks as "upcoming". An account
+ * with no statement on file is skipped: no cadence to go by yet. An upload
+ * still waiting for approval counts as uploaded (import_batch, not statement).
  */
-async function findOverdueStatements(today) {
+async function findStatementUploads(today) {
   const { rows } = await query(`
-    SELECT a.id AS account_id, a.name, a.mask, a.closing_day, ib.last_period_end,
-           to_char(ib.last_period_end, 'YYYY-MM-DD') AS last_end, to_char(ib.last_period_end + 1, 'YYYY-MM-DD') AS next_start
+    SELECT a.id AS account_id, a.name, a.mask, a.closing_day,
+           to_char(ib.last_period_end, 'YYYY-MM-DD') AS last_end
       FROM account a
       LEFT JOIN LATERAL (
         SELECT MAX(period_end) AS last_period_end
@@ -74,38 +65,36 @@ async function findOverdueStatements(today) {
      WHERE a.is_active = true
   `);
 
-  // A card quiet since its last statement isn't late: it sent none (D268). Review asks
-  // about a "likely quiet" one instead of this nagging; missing or can't-tell still nags.
+  // A card known quiet since its last statement isn't late: it sent none (D268). A
+  // "likely quiet" one stays an alert until it's uploaded or answered "no statement"
+  // (here or in Review): an alert leaves only when it's dealt with (D497).
   const quietSince = {
     cards: null,
-    async has(accountId) {
+    async verdict(accountId) {
       this.cards ??= await loadStatementGaps({ today });
       const trailing = this.cards.find((c) => c.account_id === accountId)?.gaps.find((g) => g.trailing);
-      return Boolean(trailing) && trailing.cycles.every((c) => c.verdict === 'quiet' || c.verdict === 'likely_quiet');
+      if (!trailing) return null;
+      if (trailing.cycles.every((c) => c.verdict === 'quiet')) return 'quiet';
+      return trailing.cycles.some((c) => c.verdict === 'likely_quiet') ? 'likely_quiet' : null;
     },
   };
 
-  const overdue = [];
+  const due = [];
+  const upcoming = [];
   for (const row of rows) {
-    if (!row.last_period_end) continue;
-    // A card with a closing day closes on it (D270); otherwise a month after the last statement.
+    if (!row.last_end) continue;
     // From the date as stored, not a Date object: one shifts a day west of UTC (D320).
-    const expectedNext = row.closing_day ? nextClose(row.last_end, row.closing_day) : step(row.last_end, 'MONTHLY');
-    const deadline = isoDate(new Date(new Date(`${expectedNext}T00:00:00`).getTime() + STATEMENT_GRACE_DAYS * 86_400_000));
-    if (today > deadline && !(await quietSince.has(row.account_id))) {
-      overdue.push({
-        account_id: row.account_id,
-        account_name: row.name,
-        mask: row.mask,
-        expected_by: deadline,
-        days_overdue: daysBetween(deadline, today),
-        // The statement itself (D320): the day it closed, and the day after the last one.
-        closed_on: expectedNext,
-        period_start: row.next_start,
-      });
+    const next = uploadDue({ lastEnd: row.last_end, closingDay: row.closing_day }, today);
+    const base = { account_id: row.account_id, account_name: row.name, mask: row.mask, closed_on: next.closes_on, period_start: next.period_start };
+    if (next.status === 'upcoming') upcoming.push({ ...base, ready_on: next.ready_on });
+    else if (next.status === 'ready' || next.status === 'late') {
+      const quiet = await quietSince.verdict(row.account_id);
+      if (quiet === 'quiet') continue;
+      due.push({ ...base, status: next.status, expected_by: next.expected_by, days_overdue: next.days_overdue, likely_quiet: quiet === 'likely_quiet' });
     }
   }
-  return overdue;
+  upcoming.sort((a, b) => a.closed_on.localeCompare(b.closed_on) || a.account_name.localeCompare(b.account_name));
+  return { due, upcoming };
 }
 
 /**
@@ -144,17 +133,17 @@ async function findCardPayments(today) {
 async function findLateBills() {
   const bills = await getBills();
   return bills
-    .filter((b) => b.state === 'late')
-    .map((b) => ({ id: b.id, name: b.name, glyph: b.glyph, expected_amount_cents: b.expected_amount_cents, expected_date: b.next_date }));
+    // "Stopped" (two cycles with no charge) stays too, until it's ended, paused or dismissed (D497).
+    .filter((b) => b.state === 'late' || b.state === 'stopped')
+    .map((b) => ({ id: b.id, name: b.name, glyph: b.glyph, expected_amount_cents: b.expected_amount_cents, expected_date: b.next_date, stopped: b.state === 'stopped' }));
 }
 
 /**
  * A card whose newest statement printed a different purchase APR or credit
- * limit from the one before (D349). Only while that statement is recent
- * (closed in the last 60 days), so history doesn't nag.
+ * limit from the one before (D349). Stays until dismissed or a newer
+ * statement replaces it (D497; it was 60 days).
  */
-const TERMS_RECENT_DAYS = 60;
-async function findTermsChanges(today) {
+async function findTermsChanges() {
   const { rows } = await query(
     `SELECT a.id AS account_id, a.name AS account_name, a.mask, to_char(s.period_end, 'YYYY-MM-DD') AS period_end,
             s.apr_purchase_bps, s.credit_limit_cents,
@@ -165,7 +154,6 @@ async function findTermsChanges(today) {
       WHERE a.is_active AND a.account_type = 'CREDIT_CARD'`
   );
   return rows
-    .filter((r) => daysBetween(r.period_end, today) <= TERMS_RECENT_DAYS)
     .map((r) => ({
       account_id: r.account_id, account_name: r.account_name, mask: r.mask, period_end: r.period_end,
       changes: termsChanges(r, { apr_purchase_bps: r.prev_apr_purchase_bps, credit_limit_cents: r.prev_credit_limit_cents }),
@@ -175,11 +163,10 @@ async function findTermsChanges(today) {
 
 /**
  * Cards using a lot of their limit, and cards whose spending jumped (D361),
- * from each open card's newest statement while it's recent; the rules are in
- * statements/card-alerts.js.
+ * from each open card's newest statement until dismissed or a newer statement
+ * replaces it (D497; it was 45 days); the rules are in statements/card-alerts.js.
  */
-const USE_RECENT_DAYS = 45;
-async function findCardUse(today) {
+async function findCardUse() {
   const { rows } = await query(
     `SELECT a.id AS account_id, a.name AS account_name, a.mask, to_char(s.period_end, 'YYYY-MM-DD') AS period_end,
             s.closing_balance_cents, s.credit_limit_cents, a.credit_limit_manual_cents, s.total_spend_cents AS spend_cents,
@@ -191,25 +178,23 @@ async function findCardUse(today) {
       WHERE a.is_active AND a.account_type = 'CREDIT_CARD'`,
     [USUAL_OF]
   );
-  const recent = rows.filter((r) => daysBetween(r.period_end, today) <= USE_RECENT_DAYS);
-  return { highUse: highUse(recent), spendJumps: spendJumps(recent) };
+  return { highUse: highUse(rows), spendJumps: spendJumps(rows) };
 }
 
 /**
- * A terms-change notice a card's statement carried (D350), from that
- * statement until a month after the change takes effect.
+ * The newest terms-change notice each card's statements carried (D350), from
+ * that statement until it's dismissed or a newer notice replaces it (D497;
+ * it was a month after the change took effect).
  */
-const NOTICE_AFTER_DAYS = 30;
-async function findTermsNotices(today) {
+async function findTermsNotices() {
   const { rows } = await query(
-    `SELECT DISTINCT ON (a.id, s.terms_notice->>'effective_on')
+    `SELECT DISTINCT ON (a.id)
             a.id AS account_id, a.name AS account_name, a.mask, to_char(s.period_end, 'YYYY-MM-DD') AS period_end, s.terms_notice
        FROM statement s JOIN account a ON a.id = s.account_id
       WHERE a.is_active AND s.terms_notice IS NOT NULL
-      ORDER BY a.id, s.terms_notice->>'effective_on', s.period_end DESC`
+      ORDER BY a.id, s.terms_notice->>'effective_on' DESC, s.period_end DESC`
   );
   return rows
-    .filter((r) => daysBetween(r.terms_notice.effective_on, today) <= NOTICE_AFTER_DAYS)
     .map((r) => ({ account_id: r.account_id, account_name: r.account_name, mask: r.mask, period_end: r.period_end, ...r.terms_notice }));
 }
 
@@ -300,19 +285,19 @@ async function persist(type, month, liveItems) {
 /** Live-compute every finding for right now. Shared by GET / and GET /history for the current month. */
 async function computeLive() {
   const today = isoDate(new Date());
-  const [statements, missed, candidates, pending, payments, terms, notices, use] = await Promise.all([
-    findOverdueStatements(today),
+  const [uploads, missed, candidates, pending, payments, terms, notices, use] = await Promise.all([
+    findStatementUploads(today),
     findLateBills(),
     getSuggestions().then((list) =>
       list.map((s) => ({ suggested_name: s.name, match_name_contains: suggestionKey(s), cadence: s.cadence, expected_amount_cents: s.expected_amount_cents }))
     ),
     findPendingReview(),
     findCardPayments(today),
-    findTermsChanges(today),
-    findTermsNotices(today),
-    findCardUse(today),
+    findTermsChanges(),
+    findTermsNotices(),
+    findCardUse(),
   ]);
-  return { statements, missed, candidates, pending, payments, terms, notices, highUse: use.highUse, spendJumps: use.spendJumps };
+  return { statements: uploads.due, upcomingStatements: uploads.upcoming, missed, candidates, pending, payments, terms, notices, highUse: use.highUse, spendJumps: use.spendJumps };
 }
 
 /** Best-effort — a failure here must never break the alerts response itself. */
@@ -347,7 +332,7 @@ async function persistCurrentMonth({ statements, missed, candidates, pending, pa
 const TOTALS_KINDS = ['zelle_card_payment', 'card_deposit', 'card_now_tracked', 'type_reward', 'abroad', 'income_internal', 'audit_roommate_rent'];
 async function paymentAndReviewNudges() {
   const { rows: payments } = await query(
-    `SELECT t.id, a.name AS account_name, to_char(t.posted_date, 'YYYY-MM-DD') AS posted_date, t.amount_cents
+    `SELECT t.id, a.name AS account_name, to_char(t.posted_date, 'YYYY-MM-DD') AS posted_date, t.amount_cents, m.reason
        FROM payment_match m JOIN transaction t ON t.id = m.card_transaction_id JOIN account a ON a.id = t.account_id
       WHERE m.status = 'unverified'
       ORDER BY t.posted_date DESC, t.id DESC`
@@ -372,7 +357,10 @@ alertsRouter.get('/', async (req, res, next) => {
     await persistCurrentMonth(live);
 
     res.json({
+      // D442: statements ready to upload (two days after closing) or late (ten days after).
       overdue_statements: live.statements,
+      // And the ones closing in the next two weeks, for "Coming up". Not persisted: nothing is wrong yet.
+      upcoming_statements: live.upcomingStatements,
       missed_recurring: live.missed,
       // Only the fields a toast needs — the full candidate shape
       // (evidence transactions, etc.) is what "Review detected"

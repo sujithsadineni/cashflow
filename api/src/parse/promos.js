@@ -30,9 +30,12 @@ const kindFromLabel = (label) =>
       : /purchase/i.test(label) ? 'purchase'
         : 'other';
 
-// BofA's "Promotional Transaction Type" codes, printed in its APR legend.
-const BOFA_TYPES = { BT: 'balance_transfer', DD: 'cash_advance', CK: 'cash_advance', PUR: 'purchase', PU: 'purchase' };
-const BOFA_LABELS = { BT: 'Balance transfer promotion', DD: 'Direct deposit promotion', CK: 'Check promotion', PUR: 'Purchase promotion', PU: 'Purchase promotion' };
+// BofA's "Promotional Transaction Type" codes, printed in its APR legend. A promo "Direct Deposit"
+// (DD) or "Check" (CK) is a balance transfer paid to the person's bank or by check, at the
+// transfer's 0% and fee (D479): the household's two 0% offers were both DD; read as a cash advance,
+// they were labelled one and waited to be tracked.
+const BOFA_TYPES = { BT: 'balance_transfer', DD: 'balance_transfer', CK: 'balance_transfer', PUR: 'purchase', PU: 'purchase' };
+const BOFA_LABELS = { BT: 'Balance transfer promotion', DD: 'Balance transfer to your bank (direct deposit)', CK: 'Balance transfer by check', PUR: 'Purchase promotion', PU: 'Purchase promotion' };
 
 const BARCLAYS_PROMO = /^(.*Promotion)\s+(\d{2})\/(\d{2})\/(\d{2})\s+(\$[\d,]*\.\d{2})\s+([\d.]+)%/i;
 const BARCLAYS_STANDARD = /^Standard .*?\s([\d.]+)%/i;

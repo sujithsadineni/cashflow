@@ -10,7 +10,7 @@ import { useDesign } from '../../hooks/use-design';
 import { useWide } from '../../hooks/use-wide';
 import { useNotify } from '../../hooks/use-notify';
 import { currentMonth, MONTHS_LONG, todayISO } from '../../lib/app/dates';
-import { billTabs } from '../../lib/recurring/calendar';
+import { billTabs, billMarks } from '../../lib/recurring/calendar';
 import { statusLine, monthTotals, priceNote } from '../../lib/recurring/bill-view';
 import { ListRow, ListSection } from '../settings/apple/SplitList';
 import { moveSelection } from '../settings/apple/list-keys';
@@ -26,7 +26,7 @@ import { ListSkeleton } from '../ui/Loading';
  * the month in one line and one bar (paid, still due, missed). Then the
  * month as a calendar (RecurringCalendar): what was spent each day and each
  * charge on its day, the chosen day's rows beside it. Under it four tabs of
- * equal width: Due this month, Paid, Not charged yet, Paused and ended; a
+ * equal width: Due this month, Paid, Late & missed (D445), Paused and ended; a
  * tab's bills are a list, and a row opens its detail beside the list (under
  * it on a phone), where it's edited, paused or ended. New bills found in the
  * statements are one row above the list, opening to Add or Ignore each.
@@ -35,22 +35,34 @@ import { ListSkeleton } from '../ui/Loading';
 
 const monthName = (ym) => MONTHS_LONG[Number(ym.slice(5, 7)) - 1];
 
-/** The month at a glance: what's paid, what's still due, what was missed, as one bar. */
-function MonthBar({ totals, month, still }) {
-  const total = totals.paid_cents + totals.due_cents || 1;
+/**
+ * The month at a glance as one bar (D445): paid solid, still due faint, and a tick at the monthly
+ * estimate, so a month that's all paid doesn't read as "done" and going over shows. "N missed"
+ * jumps to the missed charge.
+ */
+function MonthBar({ totals, month, still, onMissed }) {
+  const forecast = totals.paid_cents + totals.due_cents;
+  const scale = Math.max(forecast, totals.monthly_cents) || 1;
+  const off = forecast - totals.monthly_cents;
   const grow = (share) => (still ? { style: { width: `${share * 100}%` } } : { initial: { width: 0 }, animate: { width: `${share * 100}%` }, transition: { type: 'spring', bounce: 0, duration: 0.7 } });
   return (
     <div>
       <p className="text-[15px] text-muted">
-        <span className="text-[28px] font-semibold tracking-[-0.02em] text-ink tnum">{formatMoney(totals.monthly_cents)}</span> a month · {totals.count} {totals.count === 1 ? 'bill' : 'bills'}
+        <span className="font-mono text-[28px] font-semibold text-ink tnum">{formatMoney(totals.monthly_cents)}</span> a month · {totals.count} {totals.count === 1 ? 'bill' : 'bills'}
       </p>
-      <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-band" aria-hidden="true">
-        <motion.span className="h-full bg-info" {...grow(totals.paid_cents / total)} />
+      <div className="relative mt-3" aria-hidden="true">
+        <div className="flex h-2 overflow-hidden rounded-full bg-band">
+          <motion.span className="h-full bg-info" {...grow(totals.paid_cents / scale)} />
+          <motion.span className="h-full bg-info/30" {...grow(totals.due_cents / scale)} />
+        </div>
+        {/* The estimate: a tick through the bar. */}
+        <span className="absolute -top-1 h-4 w-0.5 -translate-x-1/2 rounded-full bg-ink/70" style={{ left: `${(totals.monthly_cents / scale) * 100}%` }} />
       </div>
       <p className="mt-2 text-[13px] text-muted tnum">
         {monthName(month)}: <span className="text-ink">{formatMoney(totals.paid_cents)}</span> paid
         {totals.due_cents > 0 && <> · <span className="text-ink">{formatMoney(totals.due_cents)}</span> still due</>}
-        {totals.missed > 0 && <> · <span className="text-spend">{totals.missed} missed</span></>}
+        {Math.abs(off) >= 100 && <> · <span className={off > 0 ? 'text-spend' : 'text-ink'}>{formatMoney(Math.abs(off))} {off > 0 ? 'over' : 'under'} estimate</span></>}
+        {totals.missed > 0 && <> · <button type="button" onClick={onMissed} className="hit rounded text-spend underline-offset-2 hover:underline">{totals.missed} missed</button></>}
       </p>
     </div>
   );
@@ -149,7 +161,7 @@ function NewBills({ items, onChanged }) {
       )}
       {ignored.length > 0 && (
         <div className="mt-6">
-          <button type="button" onClick={() => setShowIgnored(!showIgnored)} aria-expanded={showIgnored} className="px-1 text-[13px] font-medium text-info">
+          <button type="button" onClick={() => setShowIgnored(!showIgnored)} aria-expanded={showIgnored} className="hit px-1 text-[13px] font-medium text-info">
             {showIgnored ? 'Hide' : 'Show'} not bills ({ignored.length})
           </button>
           {showIgnored && (
@@ -171,7 +183,7 @@ function NewBills({ items, onChanged }) {
 const TABS = [
   { key: 'due', label: 'Due this month' },
   { key: 'paid', label: 'Paid' },
-  { key: 'late', label: 'Not charged yet' },
+  { key: 'late', label: 'Late & missed' },
   { key: 'off', label: 'Paused & ended' },
 ];
 const tabCents = (bills) => bills.reduce((n, b) => n + Math.abs(b.month?.occurrences?.find((o) => o.charge)?.charge?.amount_cents ?? b.expected_amount_cents ?? 0), 0);
@@ -210,6 +222,14 @@ export function Recurring() {
   const wide = useWide('(min-width: 1024px)');
   const [month, setMonth] = useState(currentMonth);
   const today = todayISO();
+  const [day, setDay] = useState(today);
+  // "N missed" (D445): the first missed charge's day, picked, with the late list under it.
+  const showMissed = () => {
+    const date = [...billMarks(bills, today)].filter(([, ms]) => ms.some((m) => m.state === 'missed')).map(([d]) => d).sort()[0];
+    if (date) setDay(date);
+    setParams({ tab: 'late' });
+    document.getElementById('recurring-calendar')?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  };
 
   const billsReq = useApi(`recurring:${month}`, () => api.recurring.list(true, month), { tags: ['transactions', 'recurring'] });
   const suggestReq = useApi('recurring:suggestions', () => api.recurring.suggestions(), { tags: ['recurring'] });
@@ -255,18 +275,18 @@ export function Recurring() {
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <PageTitle className="text-2xl font-medium tracking-tight text-ink" emoji="🔁" tint="bg-vivid-purple/15">Recurring</PageTitle>
-          <p className="mt-1 text-sm text-muted">Bills that repeat, month by month.</p>
+          <p className="mt-1 text-sm text-muted">Bills that repeat, month by month</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <MonthPicker value={month} onChange={setMonth} ahead={12} />
           <RecheckButton onClick={recheck} runs={runs} />
         </div>
       </header>
-      {bills.length > 0 && <div className="mb-6"><MonthBar totals={monthTotals(bills)} month={month} still={still} /></div>}
+      {bills.length > 0 && <div className="mb-6"><MonthBar totals={monthTotals(bills)} month={month} still={still} onMissed={showMissed} /></div>}
 
       {billsReq.error && <p className="mb-4 text-[13px] text-spend">{billsReq.error}</p>}
 
-      <RecurringCalendar month={month} onMonth={setMonth} bills={bills} today={today} still={still} focus={chosen && chosen !== 'new' ? chosen.id : null} />
+      <RecurringCalendar month={month} onMonth={setMonth} bills={bills} today={today} still={still} day={day} onDay={setDay} focus={chosen && chosen !== 'new' ? chosen.id : null} />
 
       <div className="mt-8">
         <BillTabs tabs={tabs} active={tab} onPick={pickTab} still={still} />

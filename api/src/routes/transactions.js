@@ -20,15 +20,33 @@ import {
 } from '../core/validate.js';
 import { spendSql, incomeSql, spenderSql } from '../money/spend.js';
 import { rowCashbackSql } from '../money/flat-cashback.js';
-import { learnPlaces, placeFor, placeKey } from '../merchants/place.js';
+import { learnPlaces, placeKey, KNOWN_PLACES } from '../merchants/place.js';
+import { placeOf, loadOwned } from '../places/where.js';
+import { pinpoint } from '../places/pinpoint.js';
+import { loadStores } from '../places/stores.js';
+
 import { lineDetail } from '../merchants/line-detail.js';
 import { paidWith } from '../merchants/payment-method.js';
+import { loadCardNameParts, loadBankNameParts } from '../matching/paid-card-name.js';
 
 export const transactionsRouter = Router();
 
+// What each sortable header orders by (D440). Keys are the schema's allow-list; the SQL is fixed here.
+// Text sorts ignore case; a row with no merchant sorts by its printed line, as the list shows it.
+const SORT_SQL = {
+  date: 't.posted_date',
+  merchant: "lower(COALESCE(NULLIF(t.merchant, ''), t.description))",
+  category: 'lower(c.name)',
+  type: 't.txn_type',
+  account: 'lower(COALESCE(a.nickname, a.name))',
+  person: 'lower(COALESCE(p.nickname, p.name))',
+  // By size (D440): largest first is true whether the money went out or came in.
+  amount: 'abs(t.amount_cents)',
+};
+
 transactionsRouter.get('/', validateQuery(transactionsQuerySchema), async (req, res, next) => {
   try {
-    const { account_id, person_id, category_id, from, to, q, txn_type, place, limit, offset } = req.filters;
+    const { account_id, person_id, category_id, from, to, q, txn_type, place, limit, offset, sort, dir } = req.filters;
 
     /**
      * WHERE clauses assembled from a fixed set in code — user input
@@ -57,13 +75,15 @@ transactionsRouter.get('/', validateQuery(transactionsQuerySchema), async (req, 
     // Where each purchase happened (D224), read from its description, with store numbers
     // and cut-short towns learned from every purchase on file. Read once here: the Where
     // filter (D352) narrows to the rows whose place it names, and each row shows its place.
-    const { rows: history } = await query(`SELECT id, merchant, description FROM transaction WHERE txn_type IN ('purchase', 'refund')`);
+    const { rows: history } = await query(`SELECT t.id, t.merchant, t.description, tp.how AS place_how, tp.city AS place_city, tp.state AS place_state
+       FROM transaction t LEFT JOIN transaction_place tp ON tp.transaction_id = t.id WHERE t.txn_type IN ('purchase', 'refund')`);
     const learned = learnPlaces(history);
+    const owned = await loadOwned();
     if (place !== undefined) {
       const wanted = new Set(place);
       // A whole state is "state:TX" (D370): every place in it, and a town printed without its
       // state counts where that town is printed with one.
-      const places = history.map((h) => placeFor(h, learned));
+      const places = history.map((h) => placeOf(h, learned, owned));
       const townState = new Map();
       for (const p of places) if (p?.town && p.state && !townState.has(p.town.toLowerCase())) townState.set(p.town.toLowerCase(), p.state);
       const inState = (p) => {
@@ -116,8 +136,9 @@ transactionsRouter.get('/', validateQuery(transactionsQuerySchema), async (req, 
 
     const { rows } = await query(
       `SELECT t.id, t.posted_date, t.description, t.merchant, t.amount_cents, t.txn_type, t.notes, t.payment_method, t.recurring_series_id,
+              tp.how AS place_how, tp.city AS place_city, tp.state AS place_state, tp.store_address AS place_address, t.spender_person_id,
               t.category_id, c.name AS category_name, c.icon_key AS category_icon_key,
-              t.account_id, a.name AS account_name, a.nickname AS account_nickname, a.mask AS account_mask,
+              t.account_id, a.name AS account_name, a.nickname AS account_nickname, a.mask AS account_mask, a.account_type,
               -- Two open accounts with one nickname ("Zolve") need their last four to tell apart (D353).
               (SELECT count(*) FROM account x WHERE x.nickname = a.nickname AND x.is_active) > 1 AS account_nickname_shared,
               -- What the row earned on a card with a flat rate (D330); NULL everywhere else.
@@ -172,6 +193,8 @@ transactionsRouter.get('/', validateQuery(transactionsQuerySchema), async (req, 
          JOIN account a ON a.id = t.account_id
          JOIN person p ON p.id = ${spenderSql('t', 'a')}
          LEFT JOIN category c ON c.id = t.category_id
+         -- Where it was, as the owner said (D448), else read from the line.
+         LEFT JOIN transaction_place tp ON tp.transaction_id = t.id
          LEFT JOIN contact ct ON ct.id = t.contact_id
          LEFT JOIN payment_match pm ON pm.card_transaction_id = t.id
          LEFT JOIN transaction bt ON bt.id = pm.bank_transaction_id
@@ -185,13 +208,27 @@ transactionsRouter.get('/', validateQuery(transactionsQuerySchema), async (req, 
          LEFT JOIN transaction ot ON ot.id = CASE WHEN tm.out_transaction_id = t.id THEN tm.in_transaction_id ELSE tm.out_transaction_id END
          LEFT JOIN account oa ON oa.id = ot.account_id
         ${whereSql}
-        ORDER BY t.posted_date DESC, t.id DESC
+        ORDER BY ${SORT_SQL[sort]} ${dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, ${sort === 'date' ? `t.id ${dir === 'asc' ? 'ASC' : 'DESC'}` : 't.posted_date DESC, t.id DESC'}
         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, limit, offset]
     );
 
+    // What a bank row that paid a card is called: that card, apart from the others at its bank.
+    const cardNames = rows.some((r) => r.payment_target?.card) ? await loadCardNameParts() : new Map();
+    // And a card's payment row, which bank account paid it (or likely did), told apart the same way.
+    const bankNames = rows.some((r) => r.payment_source?.bank || r.payment_source?.likely) ? await loadBankNameParts() : new Map();
     for (const r of rows) {
-      r.place = r.txn_type === 'purchase' || r.txn_type === 'refund' ? placeFor(r, learned) : null;
+      if (r.payment_target?.card) r.payment_target.card.name_parts = cardNames.get(r.payment_target.card.account_id) ?? null;
+      for (const side of ['bank', 'likely']) {
+        if (r.payment_source?.[side]) r.payment_source[side].name_parts = bankNames.get(r.payment_source[side].account_id) ?? null;
+      }
+      // A bank's card payment no card statement has verified yet: marked, so it asks to be matched.
+      r.card_payment_unmatched = r.account_type !== 'CREDIT_CARD' && r.category_name === 'Card Payment'
+        && !r.payment_target && !r.transfer_link;
+      r.place = r.txn_type === 'purchase' || r.txn_type === 'refund' ? placeOf(r, learned, owned) : null;
+      // Its street address and how sure we are (D473), for the opened row's Location; the owner's
+      // answer for another purchase at the same store counts too (D474).
+      if (r.place) Object.assign(r.place, pinpoint(r, r.place, loadStores(), KNOWN_PLACES, owned));
       // The day it was bought and the wallet it was paid with, from its printed line (D352).
       const { sale_date } = lineDetail(r.raw_text, r.description, r.posted_date instanceof Date ? r.posted_date.toISOString().slice(0, 10) : String(r.posted_date).slice(0, 10));
       r.sale_date = sale_date;
@@ -202,6 +239,7 @@ transactionsRouter.get('/', validateQuery(transactionsQuerySchema), async (req, 
       });
       delete r.raw_text;
       delete r.payment_method;
+      delete r.place_how; delete r.place_city; delete r.place_state; delete r.place_address;
     }
 
     res.json({
@@ -233,7 +271,7 @@ transactionsRouter.patch('/:id', validate(transactionUpdateSchema), async (req, 
   try {
     const id = Number(req.params.id);
 
-    const { rows: before } = await query('SELECT category_id, merchant, txn_type, payment_method FROM transaction WHERE id = $1', [id]);
+    const { rows: before } = await query('SELECT category_id, merchant, txn_type, payment_method, spender_person_id FROM transaction WHERE id = $1', [id]);
     if (before.length === 0) return res.status(404).json({ error: 'Transaction not found' });
 
     if (req.body.category_id != null) {
@@ -243,9 +281,15 @@ transactionsRouter.patch('/:id', validate(transactionUpdateSchema), async (req, 
       }
     }
 
+    // Who spent it (D448): anyone in the household, whoever's card it was on.
+    if (req.body.spender_person_id != null) {
+      const { rows } = await query('SELECT 1 FROM person WHERE id = $1', [req.body.spender_person_id]);
+      if (rows.length === 0) return res.status(400).json({ error: 'Unknown person', field: 'spender_person_id' });
+    }
+
     // Fixed allow-list, same pattern as the accounts PATCH — column
     // names never come from user input.
-    const allowed = ['category_id', 'merchant', 'txn_type', 'payment_method'];
+    const allowed = ['category_id', 'merchant', 'txn_type', 'payment_method', 'spender_person_id'];
     const sets = [];
     const values = [];
     for (const field of allowed) {
@@ -259,7 +303,7 @@ transactionsRouter.patch('/:id', validate(transactionUpdateSchema), async (req, 
     const { rows } = await query(
       `UPDATE transaction SET ${sets.join(', ')}, updated_at = now()
         WHERE id = $${values.length}
-        RETURNING id, category_id, merchant, txn_type, payment_method`,
+        RETURNING id, category_id, merchant, txn_type, payment_method, spender_person_id`,
       values
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Transaction not found' });
@@ -305,11 +349,13 @@ transactionsRouter.patch('/:id', validate(transactionUpdateSchema), async (req, 
  */
 transactionsRouter.get('/places', async (req, res, next) => {
   try {
-    const { rows: history } = await query(`SELECT id, merchant, description FROM transaction WHERE txn_type IN ('purchase', 'refund')`);
+    const { rows: history } = await query(`SELECT t.id, t.merchant, t.description, tp.how AS place_how, tp.city AS place_city, tp.state AS place_state
+       FROM transaction t LEFT JOIN transaction_place tp ON tp.transaction_id = t.id WHERE t.txn_type IN ('purchase', 'refund')`);
     const learned = learnPlaces(history);
+    const owned = await loadOwned();
     const counts = new Map();
     for (const h of history) {
-      const p = placeFor(h, learned);
+      const p = placeOf(h, learned, owned);
       const key = placeKey(p);
       if (!key) continue;
       const label = p.online ? 'Online' : `${p.town}${p.state ? `, ${p.state === 'IN' ? 'India' : p.state}` : ''}`;

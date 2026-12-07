@@ -1,8 +1,8 @@
 import { OVERVIEW_LAYOUTS } from '../../lib/app/overview-cards';
 import { useOverviewLayout } from '../../hooks/use-overview-layout';
 
-// A few category colours for the card's tiles in the thumbnails.
-const TILE = ['#3d7be0', '#f7820f', '#b58ad6', '#d8b72a'];
+// The card's tiles in the ledger's own tones (D491): pine for the big one, greys for the rest.
+const TILE = ['var(--color-earn)', 'var(--color-muted)', 'var(--color-faint)', 'var(--color-rule-str)'];
 
 /** "Where it's going" in miniature: one big tile and three smaller ones. */
 function Tiles({ x, y, w, h }) {

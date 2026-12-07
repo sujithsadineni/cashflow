@@ -16,7 +16,14 @@ import { explainUnlinkedBills, matchPayments } from './payment-match.js';
  */
 export async function runPaymentMatch({ accountIds = null, dry = false } = {}) {
   const { rows: payments } = await query(
-    `SELECT t.id, t.account_id, to_char(t.posted_date, 'YYYY-MM-DD') AS posted_date, t.amount_cents, t.description, a.issuer
+    `SELECT t.id, t.account_id, to_char(t.posted_date, 'YYYY-MM-DD') AS posted_date, t.amount_cents, t.description, a.issuer,
+            -- Every last 4 the card has had, for a bank line that prints one ("payment to CRD 5202").
+            ARRAY(SELECT DISTINCT m FROM (SELECT a.mask AS m UNION SELECT s.card_mask FROM statement s WHERE s.account_id = a.id) x WHERE m IS NOT NULL) AS masks,
+            -- Zolve credits a bill early ("CC Bill Advance Credit") and reverses it when the bank's money
+            -- lands, posting the payment a week or more after the bank sent it: a reversal beside it says so.
+            EXISTS (SELECT 1 FROM transaction r WHERE r.account_id = t.account_id AND r.amount_cents = -t.amount_cents
+                       AND r.description ILIKE '%bill advance credit reversal%'
+                       AND r.posted_date BETWEEN t.posted_date - 3 AND t.posted_date + 3) AS advanced
        FROM transaction t
        JOIN account a ON a.id = t.account_id
        LEFT JOIN category c ON c.id = t.category_id

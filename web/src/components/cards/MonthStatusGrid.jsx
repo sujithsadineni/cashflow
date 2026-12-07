@@ -117,11 +117,12 @@ const MONTHS = [
 // Quiet (D268): a card sends no statement for a month with no activity, so there's nothing to upload.
 // Ask (D269): nothing proves it either way; outlined, so it doesn't read as a firm "missing".
 const STATE_CLASS = {
-  uploaded: 'bg-earn text-white',
+  // On file: a quiet earn tint, not a solid block (D484) — readable in dark, and Missing stays the loud one.
+  uploaded: 'bg-earn/10 text-earn',
   // A month still to come isn't a warning (D313): a quiet outline, so only Missing reads as one.
   upcoming: 'border border-dashed border-rule-str text-muted',
-  missing: 'bg-spend text-white',
-  quiet: 'bg-faint text-white',
+  missing: 'bg-spend text-paper',
+  quiet: 'bg-faint text-paper',
   ask: 'border-2 border-spend text-spend',
   before: 'bg-band text-faint',
 };
@@ -220,7 +221,7 @@ export function MonthStatusGrid({
               data-state={disabled ? 'disabled' : state}
               className={`month-tile relative flex flex-col items-center justify-center overflow-hidden text-center transition-transform ${
                 compact ? 'gap-0.5 rounded-lg px-3 py-4' : 'gap-1.5 rounded-xl px-4 py-8'
-              } ${disabled ? 'bg-band text-faint' : lands ? 'bg-earn/10 text-earn' : waits ? 'border-2 border-earn text-earn' : STATE_CLASS[state]} ${
+              } ${disabled ? 'border border-dashed border-rule text-faint' : lands ? 'bg-earn/10 text-earn' : waits ? 'border-2 border-earn text-earn' : STATE_CLASS[state]} ${
                 clickable ? 'cursor-pointer hover:brightness-110' : ''
               } ${!disabled && glow?.has(key) ? (glow.get(key).tone === 'off' ? 'tally-glow' : 'tally-glow-warn') : ''}`}
             >
@@ -228,7 +229,7 @@ export function MonthStatusGrid({
               {!disabled && found?.has(key) && <FoundRing />}
               <span className={`relative font-semibold tnum ${compact ? 'text-base' : 'text-lg'}`}>{compact ? label.slice(0, 3) : label}</span>
               {!compact && (
-                <span className={`relative text-xs font-medium uppercase tracking-wide ${lands || waits ? 'text-earn' : disabled || state === 'before' ? 'text-faint' : state === 'ask' ? 'text-spend/80' : state === 'upcoming' ? 'text-faint' : 'text-white/75'}`}>
+                <span className={`relative text-xs font-medium ${lands || waits ? 'text-earn' : disabled || state === 'before' ? 'text-faint' : state === 'ask' ? 'text-spend/80' : state === 'upcoming' ? 'text-faint' : state === 'uploaded' ? 'text-earn/75' : 'text-paper/75'}`}>
                   {lands ? (landingFill != null && landingFill >= 1 ? 'Uploaded' : 'Uploading…') : waits ? 'To review' : STATE_NOTE[state] ?? 'Statement'}
                 </span>
               )}

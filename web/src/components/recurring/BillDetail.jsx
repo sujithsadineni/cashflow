@@ -110,7 +110,7 @@ export function BillDetail({ bill, month, onChanged }) {
       </header>
 
       <div className="space-y-7">
-        <GroupBlock header="The Bill">
+        <GroupBlock header="The bill">
           <GroupRow label={bill.amount_varies && !editing ? 'Expected (average)' : 'Amount'} as={editing ? 'label' : 'div'} htmlFor="bill-amount" className={editing ? 'focus-within:bg-band' : ''}>
             {editing
               ? <input id="bill-amount" value={form.amount} onChange={set('amount')} inputMode="decimal" className={FIELD} />
@@ -134,7 +134,7 @@ export function BillDetail({ bill, month, onChanged }) {
 
         <div className={`space-y-7 transition-opacity duration-200 ${editing ? 'pointer-events-none opacity-40' : ''}`} inert={editing}>
           {/* Averaged since the bill was first seen, not over a fixed twelve months (D365). */}
-          <GroupBlock header="What It Costs" footer={bill.since ? `Read off its own charges since ${monthShort(bill.since.slice(0, 7))}.` : 'Read off its own charges.'}>
+          <GroupBlock header="What it costs" footer={bill.since ? `Read off its own charges since ${monthShort(bill.since.slice(0, 7))}.` : 'Read off its own charges.'}>
             {bill.avg_monthly_cents != null && <GroupRow label="Average a month"><span className="text-ink tnum">{formatMoney(bill.avg_monthly_cents)}</span></GroupRow>}
             {bill.since && <GroupRow label={`Since ${monthShort(bill.since.slice(0, 7))}`}><span className="tnum">{formatMoney(bill.total_cents ?? 0)}</span></GroupRow>}
             {!bill.amount_varies && <GroupRow label="A year at this price"><span className="tnum">{formatMoney(bill.monthly_cents * 12)}</span></GroupRow>}
@@ -148,7 +148,7 @@ export function BillDetail({ bill, month, onChanged }) {
               <GroupRow key={c.id} label={<span className="tnum">{formatShortDate(c.posted_date)}{c.posted_date.slice(0, 4) !== todayISO().slice(0, 4) ? `, ${c.posted_date.slice(0, 4)}` : ''}</span>}>
                 <span className="min-w-0 truncate text-[13px]">{c.account_name}</span>
                 <span className="text-ink tnum">{formatMoney(Math.abs(c.amount_cents))}</span>
-                <button type="button" disabled={busy} onClick={() => unlink(c)} className="shrink-0 text-[13px] text-info hover:underline">Not this</button>
+                <button type="button" disabled={busy} onClick={() => unlink(c)} className="hit shrink-0 text-[13px] text-info hover:underline">Not this</button>
               </GroupRow>
             ))}
             {charges.data?.length > 12 && <GroupRow label={<span className="text-muted">and {charges.data.length - 12} earlier</span>} />}

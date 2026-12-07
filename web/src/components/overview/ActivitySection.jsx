@@ -86,16 +86,15 @@ function BarChart({ buckets, granularity, month, vivid = false }) {
           return (
             <g
               key={bucket.bucket_start}
-              opacity={dim ? 0.35 : 1}
               onMouseEnter={() => setHovered(i)}
               onMouseLeave={() => setHovered((h) => (h === i ? null : h))}
             >
               <rect x={i * slot} y={plotTop} width={slot} height={plotHeight} fill="transparent" />
-              <rect className="chart-bar" x={x0} y={plotBottom - spendH} width={barWidth} height={spendH} rx="2" fill={vivid ? 'var(--color-vivid-red)' : 'var(--chart-spend, var(--color-spend))'} />
-              <rect className="chart-bar" x={x0 + barWidth + gap} y={plotBottom - earnH} width={barWidth} height={earnH} rx="2" fill={vivid ? 'var(--color-vivid-green)' : 'var(--chart-earn, var(--color-earn))'} />
+              <rect className="chart-bar" opacity={dim ? 0.35 : 1} x={x0} y={plotBottom - spendH} width={barWidth} height={spendH} rx="2" fill={vivid ? 'var(--color-vivid-red)' : 'var(--chart-spend, var(--color-spend))'} />
+              <rect className="chart-bar" opacity={dim ? 0.35 : 1} x={x0 + barWidth + gap} y={plotBottom - earnH} width={barWidth} height={earnH} rx="2" fill={vivid ? 'var(--color-vivid-green)' : 'var(--chart-earn, var(--color-earn))'} />
               <text
                 x={i * slot + slot / 2} y={H - 8} textAnchor="middle" fontSize="11"
-                fill={selected ? 'var(--color-ink)' : 'var(--color-faint)'}
+                fill={selected ? 'var(--color-ink)' : 'var(--color-muted)'} // labels stay readable when the bars dim
                 fontWeight={selected ? '500' : '400'}
                 className="tnum pointer-events-none"
               >
